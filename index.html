@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SEREIN &mdash; The World of Sero</title>
+  <meta name="description" content="SEREIN is an independent digital design studio. Explore the World of Sero &mdash; a playful voxel universe of design, development, and digital experiences." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Instrument+Sans:wght@400;500;600&family=Red+Hat+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="shortcut icon" href="./favicon.ico" sizes="any" />
+  <link rel="stylesheet" href="./styles.css" />
+  <noscript><style>
+    #loader,#world-canvas,#scroll-runway,.hud,.speech-bubble{display:none !important}
+    .content-layer{position:relative;inset:auto;min-height:100vh;padding:96px 20px 40px}
+    .island-panel{position:relative;inset:auto;display:block;opacity:1 !important;visibility:visible !important;transform:none !important;padding:0 0 48px}
+    .panel-inner{max-width:900px;max-height:none;overflow:visible}
+  </style></noscript>
+</head>
+<body>
+  <!-- Loading / intro overlay -->
+  <div id="loader" class="loader" aria-live="polite">
+    <div class="loader-inner">
+      <div class="loader-mark">
+        <span class="loader-wordmark">SEREIN<span class="loader-reg">&reg;</span></span>
+        <span class="loader-sub">THE WORLD OF SERO</span>
+      </div>
+      <div class="loader-scene" aria-hidden="true">
+        <div class="loader-cubes">
+          <span class="lc lc1"></span><span class="lc lc2"></span><span class="lc lc3"></span>
+          <span class="lc lc4"></span><span class="lc lc5"></span><span class="lc lc6"></span>
+          <span class="lc lc7"></span><span class="lc lc8"></span><span class="lc lc9"></span>
+          <span class="lc lc10"></span><span class="lc lc11"></span><span class="lc lc12"></span>
+        </div>
+        <div class="loader-island-shadow"></div>
+      </div>
+      <div class="loader-status">
+        <span class="loader-label" id="loader-label">ASSEMBLING WORLD</span>
+        <div class="loader-bar"><div class="loader-bar-fill" id="loader-bar-fill"></div></div>
+        <span class="loader-pct" id="loader-pct">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D canvas -->
+  <canvas id="world-canvas" aria-label="The World of Sero, an interactive 3D voxel world you can explore by scrolling" role="img"></canvas>
+
+  <!-- HUD -->
+  <header class="hud hud-top">
+    <div class="hud-left">
+      <button type="button" class="brand-mark" id="nav-home" aria-label="Serein home, go to entry island">
+        <span class="brand-name">SEREIN<span class="brand-reg">&reg;</span></span>
+      </button>
+    </div>
+
+    <nav class="hud-nav" aria-label="World islands">
+      <button type="button" class="nav-pill is-active" data-nav="0"><span class="nav-num">01</span><span class="nav-name">ENTRY</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="1"><span class="nav-num">02</span><span class="nav-name">HERO</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="2"><span class="nav-num">03</span><span class="nav-name">STUDIO</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="3"><span class="nav-num">04</span><span class="nav-name">WORK</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="4"><span class="nav-num">05</span><span class="nav-name">SERVICES</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="5"><span class="nav-num">06</span><span class="nav-name">PROCESS</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="6"><span class="nav-num">07</span><span class="nav-name">ABOUT</span></button>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <button type="button" class="nav-pill" data-nav="7"><span class="nav-num">08</span><span class="nav-name">CONTACT</span></button>
+    </nav>
+
+    <div class="hud-right">
+      <span class="hud-tag" id="hud-tag">INDEPENDENT DIGITAL STUDIO</span>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to night mode" aria-pressed="false" title="Toggle day / night">
+        <span class="theme-icon" aria-hidden="true"></span>
+        <span class="theme-label" id="theme-label">NIGHT</span>
+      </button>
+      <button type="button" class="hud-menu" id="hud-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-nav">
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile nav drawer -->
+  <div class="mobile-nav" id="mobile-nav" aria-hidden="true">
+    <div class="mobile-nav-inner">
+      <p class="mobile-nav-label">ISLANDS</p>
+      <button type="button" class="mobile-nav-item" data-nav="0"><span class="mn-num">01</span> ENTRY</button>
+      <button type="button" class="mobile-nav-item" data-nav="1"><span class="mn-num">02</span> HERO</button>
+      <button type="button" class="mobile-nav-item" data-nav="2"><span class="mn-num">03</span> STUDIO</button>
+      <button type="button" class="mobile-nav-item" data-nav="3"><span class="mn-num">04</span> WORK</button>
+      <button type="button" class="mobile-nav-item" data-nav="4"><span class="mn-num">05</span> SERVICES</button>
+      <button type="button" class="mobile-nav-item" data-nav="5"><span class="mn-num">06</span> PROCESS</button>
+      <button type="button" class="mobile-nav-item" data-nav="6"><span class="mn-num">07</span> ABOUT</button>
+      <button type="button" class="mobile-nav-item" data-nav="7"><span class="mn-num">08</span> CONTACT</button>
+    </div>
+  </div>
+
+  <!-- Island content overlay (HTML, not baked into 3D) -->
+  <main class="content-layer" id="content-layer">
+    <!-- 01 ENTRY -->
+    <section class="island-panel is-active" data-island="0" aria-label="Entry island">
+      <div class="panel-inner panel-entry">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>THE WORLD OF SERO</p>
+        <h1 class="display">WELCOME TO<br><span class="lime">SEREIN'S WORLD.</span></h1>
+        <p class="lede">A small digital universe, built cube by cube. Scroll to explore &mdash; Sero will show you around.</p>
+        <div class="panel-actions">
+          <button type="button" class="btn-primary" id="btn-enter" data-goto="1">
+            <span>ENTER THE WORLD</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+          </button>
+          <p class="scroll-hint"><span class="scroll-hint-icon" aria-hidden="true"><span></span></span>SCROLL TO TRAVEL</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 HERO -->
+    <section class="island-panel" data-island="1" aria-label="Hero island">
+      <div class="panel-inner">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>INDEPENDENT DIGITAL DESIGN STUDIO</p>
+        <h2 class="display">IDEAS TAKE SHAPE.<br><span class="lime">WE MAKE THEM REAL.</span></h2>
+        <p class="lede">We design and build distinctive websites and digital experiences for ambitious brands.</p>
+        <div class="panel-actions">
+          <button type="button" class="btn-primary" data-goto="3">
+            <span>EXPLORE OUR WORK</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+          </button>
+          <button type="button" class="btn-secondary" data-goto="2">MEET THE STUDIO</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 STUDIO -->
+    <section class="island-panel" data-island="2" aria-label="Studio island">
+      <div class="panel-inner">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>03 / THE STUDIO</p>
+        <h2 class="display">A SMALL STUDIO.<br><span class="lime">BIG ON CRAFT.</span></h2>
+        <p class="lede">SEREIN is an independent digital design studio. We build websites and digital experiences that feel considered, distinctive, and alive &mdash; the kind people remember.</p>
+        <div class="value-grid">
+          <div class="value-card">
+            <span class="value-num">01</span>
+            <h3 class="value-title">DESIGN-LED</h3>
+            <p class="value-body">Every detail earns its place. We care about how it looks, feels, and works.</p>
+          </div>
+          <div class="value-card">
+            <span class="value-num">02</span>
+            <h3 class="value-title">BUILT PROPERLY</h3>
+            <p class="value-body">Beautiful on the surface, solid underneath. Design and development, together.</p>
+          </div>
+          <div class="value-card">
+            <span class="value-num">03</span>
+            <h3 class="value-title">INTENTIONALLY SMALL</h3>
+            <p class="value-body">Independent by choice. Close collaboration, honest work, no assembly line.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 WORK -->
+    <section class="island-panel" data-island="3" aria-label="Work island">
+      <div class="panel-inner panel-wide">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>04 / SELECTED WORK</p>
+        <h2 class="display">THINGS WE'VE<br><span class="lime">BUILT.</span></h2>
+        <p class="lede">A mix of self-initiated concepts and studio projects &mdash; each one a different problem, solved with care.</p>
+        <div class="work-grid">
+          <a class="work-card" href="../aeris/index.html">
+            <div class="work-card-top">
+              <span class="work-tag">CONCEPT / PRODUCT</span>
+              <span class="work-arrow" aria-hidden="true">&#8599;</span>
+            </div>
+            <h3 class="work-title">AERIS</h3>
+            <p class="work-desc">A premium air-purifier product story with real 3D and scroll-driven storytelling.</p>
+            <span class="work-link">VIEW PROJECT</span>
+          </a>
+          <a class="work-card" href="../emberline/index.html">
+            <div class="work-card-top">
+              <span class="work-tag">CONCEPT / SERVICE</span>
+              <span class="work-arrow" aria-hidden="true">&#8599;</span>
+            </div>
+            <h3 class="work-title">EMBERLINE</h3>
+            <p class="work-desc">A bold, high-contrast auto detailing site built to book local customers.</p>
+            <span class="work-link">VIEW PROJECT</span>
+          </a>
+          <a class="work-card" href="../fray/index.html">
+            <div class="work-card-top">
+              <span class="work-tag">CONCEPT / FASHION</span>
+              <span class="work-arrow" aria-hidden="true">&#8599;</span>
+            </div>
+            <h3 class="work-title">FRAY</h3>
+            <p class="work-desc">A streetwear brand identity and storefront with attitude and editorial edge.</p>
+            <span class="work-link">VIEW PROJECT</span>
+          </a>
+          <a class="work-card" href="../crookie-co/index.html">
+            <div class="work-card-top">
+              <span class="work-tag">CONCEPT / FOOD</span>
+              <span class="work-arrow" aria-hidden="true">&#8599;</span>
+            </div>
+            <h3 class="work-title">CROOKIE CO.</h3>
+            <p class="work-desc">A playful bakery brand for a croissant-cookie obsession, warm and full of character.</p>
+            <span class="work-link">VIEW PROJECT</span>
+          </a>
+          <a class="work-card" href="../roam-root/index.html">
+            <div class="work-card-top">
+              <span class="work-tag">CONCEPT / TRAVEL</span>
+              <span class="work-arrow" aria-hidden="true">&#8599;</span>
+            </div>
+            <h3 class="work-title">ROAM &amp; ROOT</h3>
+            <p class="work-desc">A travel experience landing page that feels like an invitation to go somewhere.</p>
+            <span class="work-link">VIEW PROJECT</span>
+          </a>
+        </div>
+        <p class="work-note">Self-initiated concept projects, crafted to show how we think and build.</p>
+      </div>
+    </section>
+
+    <!-- 05 SERVICES -->
+    <section class="island-panel" data-island="4" aria-label="Services island">
+      <div class="panel-inner panel-wide">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>05 / SERVICES</p>
+        <h2 class="display">WHAT WE<br><span class="lime">BUILD.</span></h2>
+        <p class="lede">From the first idea to the final pixel &mdash; design and code, under one roof.</p>
+        <div class="service-grid">
+          <button type="button" class="service-card" data-service="0" aria-expanded="true">
+            <span class="service-icon" style="--sc:#B9F636;--sc-text:#141F00">01</span>
+            <h3 class="service-title">WEB DESIGN</h3>
+            <p class="service-body">Distinctive, thoughtful interfaces that make your brand feel like itself &mdash; only sharper.</p>
+          </button>
+          <button type="button" class="service-card" data-service="1" aria-expanded="false">
+            <span class="service-icon" style="--sc:#FF8FB8;--sc-text:#2A0A18">02</span>
+            <h3 class="service-title">WEB DEVELOPMENT</h3>
+            <p class="service-body">Clean, fast, responsive builds that bring the design to life and hold up in the real world.</p>
+          </button>
+          <button type="button" class="service-card" data-service="2" aria-expanded="false">
+            <span class="service-icon" style="--sc:#7DD3FC;--sc-text:#08212E">03</span>
+            <h3 class="service-title">DIGITAL IDENTITY</h3>
+            <p class="service-body">The visual language of your brand online &mdash; type, colour, and a system that feels cohesive.</p>
+          </button>
+          <button type="button" class="service-card" data-service="3" aria-expanded="false">
+            <span class="service-icon" style="--sc:#FFD166;--sc-text:#2A1E00">04</span>
+            <h3 class="service-title">INTERACTIVE EXPERIENCES</h3>
+            <p class="service-body">Playful, immersive moments &mdash; motion, 3D, and interactions people actually enjoy using.</p>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 PROCESS -->
+    <section class="island-panel" data-island="5" aria-label="Process island">
+      <div class="panel-inner panel-wide">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>06 / THE PROCESS</p>
+        <h2 class="display">HOW IT<br><span class="lime">COMES TOGETHER.</span></h2>
+        <p class="lede">No mystery, no fluff. Just a clear path from idea to something real.</p>
+        <div class="process-grid">
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">01</span><span class="process-line"></span></div>
+            <h3 class="process-title">DISCOVER</h3>
+            <p class="process-body">We learn your brand, your goals, and the people you're trying to reach.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">02</span><span class="process-line"></span></div>
+            <h3 class="process-title">DESIGN</h3>
+            <p class="process-body">We shape the look, feel, and structure &mdash; then refine it until it clicks.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">03</span><span class="process-line"></span></div>
+            <h3 class="process-title">BUILD</h3>
+            <p class="process-body">We bring it to life with clean code, smooth motion, and care for every detail.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">04</span><span class="process-line"></span></div>
+            <h3 class="process-title">LAUNCH</h3>
+            <p class="process-body">We test, polish, and ship &mdash; then make sure it lands the way it should.</p>
+          </div>
+        </div>
+      </div>
+    </section>    <!-- 07 ABOUT -->
+    <section class="island-panel" data-island="6" aria-label="About island">
+      <div class="panel-inner">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>07 / ABOUT</p>
+        <h2 class="display">MADE WITH<br><span class="lime">INTENTION.</span></h2>
+        <p class="lede">SEREIN is an independent studio built on a simple belief: the internet is better when digital things are made with care. We like work that feels human, a little playful, and genuinely well-crafted.</p>
+        <div class="about-block">
+          <p class="about-text">We're a small team of designers and developers who obsess over the details &mdash; the kind you feel even when you can't name them. No big-agency layers, no filler. Just thoughtful work, built properly.</p>
+          <div class="about-values">
+            <span class="about-pill">CURIOSITY</span>
+            <span class="about-pill">CRAFT</span>
+            <span class="about-pill">CLARITY</span>
+            <span class="about-pill">PLAY</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 CONTACT -->
+    <section class="island-panel" data-island="7" aria-label="Contact island">
+      <div class="panel-inner">
+        <p class="eyebrow"><span class="eyebrow-dot"></span>08 / CONTACT</p>
+        <h2 class="display">HAVE AN IDEA?<br><span class="lime">LET'S BUILD IT.</span></h2>
+        <p class="lede">Tell us what you're dreaming up. We'll help you shape it into something real.</p>
+        <div class="contact-actions">
+          <a class="btn-primary" id="contact-whatsapp" href="https://wa.me/917011016876" target="_blank" rel="noopener">
+            <span>WHATSAPP US</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+          </a>
+          <a class="btn-secondary btn-instagram" id="contact-instagram" href="https://www.instagram.com/serein.site/" target="_blank" rel="noopener">
+            <span>INSTAGRAM</span>
+          </a>
+        </div>
+        <p class="contact-note">Based in India. Available for select projects worldwide.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sero speech bubble (HTML overlay positioned by JS) -->
+  <div class="speech-bubble" id="speech-bubble" aria-live="polite" aria-hidden="true">
+    <span class="speech-bubble-text" id="speech-bubble-text"></span>
+  </div>
+
+  <!-- Bottom HUD -->
+  <footer class="hud hud-bottom">
+    <div class="hud-left hud-bottom-left">
+      <span class="hud-coord" id="hud-coord"><span class="hud-coord-num">01</span> / ENTRY</span>
+    </div>
+    <div class="hud-center">
+      <div class="progress-wrap" aria-label="Journey progress">
+        <span class="progress-label">SCROLL TO TRAVEL</span>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+          <div class="progress-dots" id="progress-dots">
+            <button type="button" class="p-dot is-active" data-nav="0" aria-label="Go to island 1"></button>
+            <button type="button" class="p-dot" data-nav="1" aria-label="Go to island 2"></button>
+            <button type="button" class="p-dot" data-nav="2" aria-label="Go to island 3"></button>
+            <button type="button" class="p-dot" data-nav="3" aria-label="Go to island 4"></button>
+            <button type="button" class="p-dot" data-nav="4" aria-label="Go to island 5"></button>
+            <button type="button" class="p-dot" data-nav="5" aria-label="Go to island 6"></button>
+            <button type="button" class="p-dot" data-nav="6" aria-label="Go to island 7"></button>
+            <button type="button" class="p-dot" data-nav="7" aria-label="Go to island 8"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hud-right hud-bottom-right">
+      <span class="hud-tag">DESIGN / DEVELOPMENT / DIGITAL</span>
+    </div>
+  </footer>
+
+  <!-- Scroll runway (drives the 3D journey) -->
+  <div class="scroll-runway" id="scroll-runway" aria-hidden="true">
+    <div class="scroll-runway-inner" id="scroll-runway-inner"></div>
+  </div>
+
+  <!-- No WebGL fallback message -->
+  <div class="no-webgl" id="no-webgl" hidden>
+    <div class="no-webgl-inner">
+      <p class="brand-name">SEREIN<span class="brand-reg">&reg;</span></p>
+      <h2 class="display" style="font-size:clamp(28px,5vw,48px); line-height:1.05; margin:16px 0;">THE WORLD OF SERO</h2>
+      <p class="lede" style="max-width:520px;">Your browser couldn't load the 3D world, but you can still explore SEREIN below.</p>
+      <div class="fallback-links">
+        <a class="btn-primary" href="../aeris/index.html">SEE OUR WORK</a>
+        <a class="btn-secondary" href="https://www.instagram.com/serein.site/" target="_blank" rel="noopener">INSTAGRAM</a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

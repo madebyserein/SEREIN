@@ -1,0 +1,1622 @@
+import * as THREE from '../public/vendor/three.module.js';
+import { EffectComposer } from '../public/vendor/postprocessing/EffectComposer.js';
+import { RenderPass } from '../public/vendor/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../public/vendor/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from '../public/vendor/postprocessing/ShaderPass.js';
+import { OutputPass } from '../public/vendor/postprocessing/OutputPass.js';
+import { ISLANDS, LAYOUT, PALETTE } from './config.js';
+import { buildWorld } from './islands.js';
+import { rand } from './world.js';
+import { BridgeSystem } from './bridges.js';
+import { Sero } from './sero.js';
+
+const canvas = document.getElementById('world-canvas');
+const loaderEl = document.getElementById('loader');
+const loaderFill = document.getElementById('loader-bar-fill');
+const loaderPct = document.getElementById('loader-pct');
+const loaderLabel = document.getElementById('loader-label');
+const speechBubble = document.getElementById('speech-bubble');
+const speechBubbleText = document.getElementById('speech-bubble-text');
+const coordEl = document.getElementById('hud-coord');
+const progressFill = document.getElementById('progress-fill');
+const noWebgl = document.getElementById('no-webgl');
+const scrollRunwayInner = document.getElementById('scroll-runway-inner');
+const hudMenu = document.getElementById('hud-menu');
+const mobileNav = document.getElementById('mobile-nav');
+const themeToggle = document.getElementById('theme-toggle');
+const themeLabel = document.getElementById('theme-label');
+
+const DAY_SKY = PALETTE.cobalt;
+const NIGHT_SKY = 0x0A1030;
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMobile = window.matchMedia('(max-width: 680px)').matches || /Mobi|Android/i.test(navigator.userAgent);
+const isTablet = window.matchMedia('(max-width: 980px)').matches;
+const cpuCores = navigator.hardwareConcurrency || 8;
+const deviceMem = navigator.deviceMemory || 8;
+const isLowEnd = isMobile || cpuCores <= 4 || deviceMem <= 4 || reducedMotion;
+
+const state = {
+  progress: 0,
+  targetProgress: 0,
+  activeIsland: 0,
+  ready: false,
+  world: null,
+  bridges: null,
+  sero: null,
+  lastInteraction: performance.now(),
+  idleTriggered: false,
+  pointer: { x: 0, y: 0, nx: 0, ny: 0, world: new THREE.Vector3() },
+  scrollHeight: 1,
+  moving: false,
+  moveDir: 0,
+  lastProgress: 0,
+  lastMoveTime: 0,
+  arrivalIsland: -1,
+  arrivalTime: 0,
+  speechUntil: 0,
+  speechText: '',
+  camera: null,
+  renderer: null,
+  scene: null,
+  raycaster: new THREE.Raycaster(),
+  ndc: new THREE.Vector2(),
+  groundPlane: new THREE.Plane(new THREE.Vector3(0,1,0), -1), // y=1 plane approx
+  clock: new THREE.Clock(),
+  camPos: new THREE.Vector3(),
+  camLook: new THREE.Vector3(0,1.5,0),
+  camPosTarget: new THREE.Vector3(),
+  camLookTarget: new THREE.Vector3(0,1.5,0),
+  fpsLast: 0,
+  hidden: false,
+  stepPx: 700,
+  dwellPx: 210,
+  snapTimer: null,
+  snapping: false,
+  touching: false,
+  composer: null,
+  bloomPass: null,
+  night: false,
+  themeMix: 0,
+  lights: null,
+  skyGroup: null,
+  skyMats: null,
+  skyDome: null,
+  skyDomeUniforms: null,
+  gradePass: null,
+  envDay: null,
+  envNight: null,
+  sunOffset: new THREE.Vector3(24, 19, 10),
+  nightLampLights: [],
+};
+
+const SKY_DAY_COLOR = new THREE.Color(DAY_SKY);
+const SKY_NIGHT_COLOR = new THREE.Color(NIGHT_SKY);
+const skyBlend = new THREE.Color();
+const LIGHT_PRESETS = {
+  ambient: { day: [0xDCE8FF, 0.50], night: [0x7E96FF, 0.28] },
+  hemi:    { day: [0xDDF0FF, 0.72], night: [0x7892E8, 0.38], groundDay: 0x5D7CE8, groundNight: 0x101842 },
+  sun:     { day: [0xFFEDD0, 1.82], night: [0xB8CCFF, 0.48] },
+  fill:    { day: [0xA8CEFF, 0.52], night: [0x607AD6, 0.22] },
+  rim:     { day: [0xFFF2CC, 0.34], night: [0x92C8FF, 0.34] },
+  warm1:   { day: [0xFFE2A4, 0.75], night: [0xFFE2A4, 0.16] },
+  warm2:   { day: [0xFFD4EC, 0.45], night: [0xFFD4EC, 0.12] },
+  accent1: { day: [0xC2FF3E, 0.70], night: [0xC2FF3E, 0.18] },
+  accent2: { day: [0x8DE0FF, 0.45], night: [0x8DE0FF, 0.14] },
+  accent3: { day: [0xFFEB9C, 0.40], night: [0xFFEB9C, 0.10] },
+};
+const LIGHT_COLORS = {};
+for(const [key,p] of Object.entries(LIGHT_PRESETS)){
+  LIGHT_COLORS[key] = {
+    day: new THREE.Color(p.day[0]),
+    night: new THREE.Color(p.night[0]),
+    groundDay: p.groundDay ? new THREE.Color(p.groundDay) : null,
+    groundNight: p.groundNight ? new THREE.Color(p.groundNight) : null,
+  };
+}
+
+function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+function lerp(a,b,t){ return a + (b-a)*t; }
+function damp(a,b,lambda,dt){ return lerp(a,b,1-Math.exp(-lambda*dt)); }
+
+function setLoader(pct, label){
+  const p = clamp(Math.round(pct),0,100);
+  loaderFill.style.width = p + '%';
+  loaderPct.textContent = p + '%';
+  if(label) loaderLabel.textContent = label;
+}
+function showSpeech(text, ms=2800){
+  state.speechText = text;
+  state.speechUntil = performance.now() + ms;
+  speechBubbleText.textContent = text;
+  speechBubble.classList.add('is-visible');
+  speechBubble.setAttribute('aria-hidden','false');
+}
+function hideSpeech(){
+  speechBubble.classList.remove('is-visible');
+  speechBubble.setAttribute('aria-hidden','true');
+}
+function maybeHideSpeech(){
+  if(state.speechText && performance.now() > state.speechUntil){ hideSpeech(); state.speechText=''; }
+}
+function markInteraction(){
+  state.lastInteraction = performance.now();
+  state.idleTriggered = false;
+}
+['pointerdown','wheel','keydown','touchstart'].forEach(evt=>window.addEventListener(evt, markInteraction, {passive:true}));
+window.addEventListener('pointermove', (e)=>{
+  // don't count passive mouse drift as "interaction" for idle timer; only real actions reset idle
+  state.pointer.x = e.clientX;
+  state.pointer.y = e.clientY;
+  state.pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;
+  state.pointer.ny = -((e.clientY / window.innerHeight) * 2 - 1);
+}, {passive:true});
+
+function islandName(i){ return ISLANDS[i] ? ISLANDS[i].name : ''; }
+function setActiveIsland(i){
+  i = clamp(Math.round(i), 0, ISLANDS.length-1);
+  if(state.activeIsland === i) return;
+  state.activeIsland = i;
+  updateHud();
+  updatePanels();
+}
+function updateHud(){
+  const i = state.activeIsland;
+  const isl = ISLANDS[i];
+  coordEl.innerHTML = '<span class="hud-coord-num">'+isl.num+'</span> / '+isl.name;
+  document.querySelectorAll('[data-nav]').forEach(btn=>{
+    const n = Number(btn.getAttribute('data-nav'));
+    const active = n === i;
+    btn.classList.toggle('is-active', active);
+    if(btn.classList.contains('p-dot')){
+      btn.classList.toggle('is-past', n < i);
+    }
+    if(btn.classList.contains('nav-pill')){
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+    }
+  });
+  const prog = clamp(state.progress / (ISLANDS.length-1), 0, 1);
+  progressFill.style.width = (prog*100) + '%';
+}
+function updatePanels(){
+  const i = state.activeIsland;
+  document.querySelectorAll('.island-panel').forEach(p=>{
+    const n = Number(p.getAttribute('data-island'));
+    const active = n === i;
+    p.classList.toggle('is-active', active);
+    p.setAttribute('aria-hidden', active ? 'false' : 'true');
+  });
+}
+
+function stopFor(index){
+  return clamp((index / (ISLANDS.length-1)) * state.scrollHeight, 0, state.scrollHeight);
+}
+function progressFromScroll(y){
+  const max = ISLANDS.length - 1;
+  if(y <= 0) return 0;
+  if(y >= state.scrollHeight) return max;
+  const segPx = state.scrollHeight / max;
+  const d = state.dwellPx;
+  for(let i=0;i<max;i++){
+    const s0 = i * segPx;
+    const s1 = (i + 1) * segPx;
+    if(y <= s1){
+      const a = s0 + d;
+      const b = Math.max(a + 1, s1 - d);
+      if(y <= a) return i;
+      if(y >= b) return i + 1;
+      return i + smoothstep01((y - a) / (b - a));
+    }
+  }
+  return max;
+}
+function cancelSnap(){
+  clearTimeout(state.snapTimer);
+  clearTimeout(state.snapUnlockTimer);
+  state.snapping = false;
+}
+function scheduleSnap(){
+  clearTimeout(state.snapTimer);
+  if(state.snapping || state.touching) return;
+  // Wait long enough that wheel bursts / trackpad inertia finish naturally before settling
+  state.snapTimer = setTimeout(snapToNearestIsland, 460);
+}
+function snapToNearestIsland(){
+  if(state.snapping || state.touching) return;
+  // Don't snap if user scrolled very recently (trackpad inertia safety)
+  if(performance.now() - state.lastScrollEvent < 400){ scheduleSnap(); return; }
+  const y = window.scrollY || window.pageYOffset || 0;
+  const prog = progressFromScroll(y);
+  const nearest = clamp(Math.round(prog), 0, ISLANDS.length-1);
+  // Already nicely resting on the island dwell zone — don't nudge!
+  if(Math.abs(prog - nearest) < 0.03) return;
+  const target = stopFor(nearest);
+  if(Math.abs(y - target) < 6) return;
+  state.snapping = true;
+  window.scrollTo({top: target, behavior: reducedMotion ? 'auto' : 'smooth'});
+  clearTimeout(state.snapUnlockTimer);
+  state.snapUnlockTimer = setTimeout(()=>{ state.snapping = false; }, reducedMotion ? 80 : 720);
+}
+function setupNav(){
+  function goTo(index){
+    index = clamp(index,0,ISLANDS.length-1);
+    markInteraction();
+    cancelSnap();
+    state.snapping = true;
+    const target = stopFor(index);
+    window.scrollTo({top: target, behavior: reducedMotion ? 'auto' : 'smooth'});
+    clearTimeout(state.snapUnlockTimer);
+    state.snapUnlockTimer = setTimeout(()=>{ state.snapping = false; }, reducedMotion ? 80 : 880);
+    closeMobileNav();
+  }
+  document.querySelectorAll('[data-nav]').forEach(btn=>{
+    btn.addEventListener('click', (e)=>{
+      e.preventDefault();
+      goTo(Number(btn.getAttribute('data-nav')));
+    });
+  });
+  document.querySelectorAll('[data-goto]').forEach(btn=>{
+    btn.addEventListener('click', (e)=>{
+      e.preventDefault();
+      goTo(Number(btn.getAttribute('data-goto')));
+    });
+  });
+  const home = document.getElementById('nav-home');
+  if(home) home.addEventListener('click', ()=>goTo(0));
+
+  if(hudMenu){
+    hudMenu.addEventListener('click', ()=>{
+      const open = hudMenu.getAttribute('aria-expanded') === 'true';
+      if(open) closeMobileNav(); else openMobileNav();
+    });
+  }
+  mobileNav && mobileNav.addEventListener('click', (e)=>{
+    if(e.target === mobileNav) closeMobileNav();
+  });
+  window.addEventListener('keydown', (e)=>{
+    if(e.key === 'Escape'){ closeMobileNav(); return; }
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if(e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown'){
+      e.preventDefault();
+      goTo(state.activeIsland + 1);
+    } else if(e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp'){
+      e.preventDefault();
+      goTo(state.activeIsland - 1);
+    }
+  });
+}
+function openMobileNav(){
+  hudMenu.setAttribute('aria-expanded','true');
+  mobileNav.classList.add('is-open');
+  mobileNav.setAttribute('aria-hidden','false');
+}
+function closeMobileNav(){
+  hudMenu.setAttribute('aria-expanded','false');
+  mobileNav.classList.remove('is-open');
+  mobileNav.setAttribute('aria-hidden','true');
+}
+
+function setupScroll(){
+  state.lastScrollEvent = 0;
+  function resizeRunway(){
+    const h = window.innerHeight;
+    // Exact consistent spacing per island segment (eliminates deadzone/snap mismatch)
+    const segPx = clamp(Math.round(h * 0.85), 520, 820);
+    state.stepPx = segPx;
+    const total = (ISLANDS.length - 1) * segPx + h;
+    scrollRunwayInner.style.height = total + 'px';
+    state.scrollHeight = Math.max(1, total - h);
+    // Crisp short dwell plateau at each island (12% of segment) so wheel notches react right away!
+    state.dwellPx = (state.scrollHeight / (ISLANDS.length - 1)) * 0.12;
+  }
+  resizeRunway();
+  state.resizeRunway = resizeRunway;
+  window.addEventListener('scroll', ()=>{
+    state.lastScrollEvent = performance.now();
+    const y = window.scrollY || window.pageYOffset || 0;
+    state.targetProgress = progressFromScroll(y);
+    if(!state.snapping) scheduleSnap();
+  }, {passive:true});
+  // Never let an automatic snap fight the user's wheel or touch input!
+  window.addEventListener('wheel', ()=>{
+    state.lastScrollEvent = performance.now();
+    if(state.snapping) cancelSnap();
+  }, {passive:true});
+  window.addEventListener('touchstart', ()=>{
+    state.touching = true;
+    cancelSnap();
+  }, {passive:true});
+  window.addEventListener('touchend', ()=>{ state.touching = false; scheduleSnap(); }, {passive:true});
+  window.addEventListener('touchcancel', ()=>{ state.touching = false; scheduleSnap(); }, {passive:true});
+  // initialize
+  const y = window.scrollY || 0;
+  state.targetProgress = progressFromScroll(y);
+  state.progress = state.targetProgress;
+}function makeRenderer(){
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isMobile,
+    alpha: false,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.1 : (isLowEnd ? 1.25 : 1.65)));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.setClearColor(PALETTE.cobalt, 1);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = isLowEnd ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  canvas.addEventListener('webglcontextlost', (e)=>{ e.preventDefault(); state.hidden = true; }, false);
+  canvas.addEventListener('webglcontextrestored', ()=>{ state.hidden = false; state.clock.getDelta(); }, false);
+  state.renderer = renderer;
+  return renderer;
+}
+
+// Bake a luminous sky-sun-bounce environment map for ray-traced-style PBR reflections
+function bakeEnvMap(renderer, isNight = false) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new THREE.Scene();
+  const domeGeo = new THREE.SphereGeometry(20, 24, 16);
+  const domeMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {
+      uTop: { value: new THREE.Color(isNight ? 0x0a1340 : 0x2a54f5) },
+      uMid: { value: new THREE.Color(isNight ? 0x16245e : 0x6ba6ff) },
+      uHor: { value: new THREE.Color(isNight ? 0x2d346b : 0xffdfad) },
+      uBot: { value: new THREE.Color(isNight ? 0x0a1030 : 0x3b66d6) },
+    },
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 uTop, uMid, uHor, uBot; varying vec3 vP;
+      void main() {
+        float y = normalize(vP).y;
+        vec3 c = y > 0.0 ? mix(mix(uHor, uMid, smoothstep(0.0, 0.35, y)), uTop, smoothstep(0.3, 1.0, y))
+                         : mix(uHor, uBot, smoothstep(0.0, -0.5, y));
+        gl_FragColor = vec4(c, 1.0);
+      }
+    `,
+  });
+  envScene.add(new THREE.Mesh(domeGeo, domeMat));
+  // Bright square sun/moon light panel for crisp specular glints on water, glass & roofs
+  const sunPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.5, 5.5),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(isNight ? 0xcad8ff : 0xfff0c8).multiplyScalar(isNight ? 2.6 : 5.2), side: THREE.DoubleSide })
+  );
+  sunPanel.position.set(10, 7, -6);
+  sunPanel.lookAt(0, 0, 0);
+  envScene.add(sunPanel);
+  // Cool sky fill panel opposite sun
+  const fillPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 6),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(isNight ? 0x4862c8 : 0x99d0ff).multiplyScalar(1.4), side: THREE.DoubleSide })
+  );
+  fillPanel.position.set(-12, 4, 6);
+  fillPanel.lookAt(0, 0, 0);
+  envScene.add(fillPanel);
+
+  const rt = pmrem.fromScene(envScene, 0.025);
+  domeGeo.dispose();
+  domeMat.dispose();
+  sunPanel.geometry.dispose();
+  sunPanel.material.dispose();
+  fillPanel.geometry.dispose();
+  fillPanel.material.dispose();
+  pmrem.dispose();
+  return rt.texture;
+}
+
+
+function makeScene(){
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(PALETTE.cobalt);
+  // Atmospheric golden-azure horizon fog
+  scene.fog = new THREE.Fog(0x527FF7, 74, 245);
+  state.scene = scene;
+
+  // Bake procedural PBR sky/sun reflection environments (slight ray-traced sheen on glass, water, roofs, metal!)
+  if (state.renderer) {
+    state.envDay = bakeEnvMap(state.renderer, false);
+    state.envNight = bakeEnvMap(state.renderer, true);
+    scene.environment = state.envDay;
+  }
+
+  // Minecraft Shader-Mod Atmospheric Sky Dome with luminous square voxel sun & subtle anamorphic flare
+  const skyDomeUniforms = {
+    uTopDay:      { value: new THREE.Color(0x1638D6) },
+    uMidDay:      { value: new THREE.Color(0x2F74F7) },
+    uTealDay:     { value: new THREE.Color(0x4FA6E8) },
+    uHorizonDay:  { value: new THREE.Color(0xFFE0B2) },
+    uTopNight:    { value: new THREE.Color(0x050820) },
+    uMidNight:    { value: new THREE.Color(0x101A4D) },
+    uHorizonNight:{ value: new THREE.Color(0x2B2F68) },
+    uSunDir:      { value: new THREE.Vector3(0.46, 0.24, -0.85).normalize() },
+    uNightMix:    { value: 0.0 },
+  };
+  const skyDomeGeo = new THREE.SphereGeometry(280, 32, 20);
+  const skyDomeMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: skyDomeUniforms,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopDay;
+      uniform vec3 uMidDay;
+      uniform vec3 uTealDay;
+      uniform vec3 uHorizonDay;
+      uniform vec3 uTopNight;
+      uniform vec3 uMidNight;
+      uniform vec3 uHorizonNight;
+      uniform vec3 uSunDir;
+      uniform float uNightMix;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = d.y;
+
+        // Rich multi-stop daytime shader sky (cobalt zenith -> teal-azure -> soft golden-apricot horizon glow)
+        vec3 daySky = mix(uHorizonDay, uTealDay, smoothstep(-0.08, 0.14, h));
+        daySky = mix(daySky, uMidDay, smoothstep(0.08, 0.38, h));
+        daySky = mix(daySky, uTopDay, smoothstep(0.32, 0.85, h));
+        // Soft sunlit cobalt under-hemisphere so islands float in luminous sky
+        daySky = mix(daySky, vec3(0.14, 0.28, 0.82), smoothstep(0.0, -0.38, h));
+
+        // Atmospheric golden scatter around the sun
+        float sunDot = max(dot(d, uSunDir), 0.0);
+        float sunGlow = pow(sunDot, 12.0) * 0.48 + pow(sunDot, 64.0) * 0.55;
+        daySky += vec3(1.0, 0.80, 0.48) * sunGlow * smoothstep(-0.1, 0.08, h);
+
+        // Crisp glowing voxel square sun + delicate horizontal anamorphic streak!
+        vec3 up = vec3(0.0, 1.0, 0.0);
+        vec3 right = normalize(cross(up, uSunDir));
+        vec3 sunUp = cross(uSunDir, right);
+        float sx = dot(d - uSunDir * dot(d, uSunDir), right);
+        float sy = dot(d - uSunDir * dot(d, uSunDir), sunUp);
+        float sqDist = max(abs(sx), abs(sy));
+        float sunSquare = smoothstep(0.048, 0.041, sqDist) * step(0.5, dot(d, uSunDir));
+        daySky += vec3(1.45, 1.28, 0.96) * sunSquare;
+
+        // Subtle horizontal golden anamorphic flare streak (iconic shader-mod look!)
+        float streakX = exp(-abs(sx) * 2.6);
+        float streakY = exp(-abs(sy) * 48.0);
+        float streak = streakX * streakY * step(0.2, dot(d, uSunDir)) * 0.42;
+        daySky += vec3(1.0, 0.78, 0.46) * streak;
+
+        // Cinematic deep indigo twilight night sky with soft violet-blue horizon
+        vec3 nightSky = mix(uHorizonNight, uMidNight, smoothstep(-0.08, 0.28, h));
+        nightSky = mix(nightSky, uTopNight, smoothstep(0.25, 0.85, h));
+        nightSky = mix(nightSky, uTopNight, smoothstep(0.0, -0.35, h) * 0.65);
+
+        gl_FragColor = vec4(mix(daySky, nightSky, uNightMix), 1.0);
+      }
+    `,
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  skyDome.name = 'SkyDome';
+  skyDome.renderOrder = -10;
+  scene.add(skyDome);
+  state.skyDome = skyDome;
+  state.skyDomeUniforms = skyDomeUniforms;
+
+  // lights (golden-hour raking key sun + cool azure sky bounce)
+  const ambient = new THREE.AmbientLight(0xdce8ff, 0.50);
+  scene.add(ambient);
+  const hemi = new THREE.HemisphereLight(0xddf0ff, 0x5d7ce8, 0.72);
+  hemi.position.set(0, 80, 0);
+  scene.add(hemi);
+
+  const sun = new THREE.DirectionalLight(0xffedd0, 1.82);
+  sun.position.set(24, 19, 10);
+  sun.castShadow = true;
+  const sSize = isMobile ? 512 : (isLowEnd ? 1024 : 1536);
+  sun.shadow.mapSize.set(sSize, sSize);
+  sun.shadow.camera.near = 2;
+  sun.shadow.camera.far = 96;
+  sun.shadow.camera.left = -22;
+  sun.shadow.camera.right = 22;
+  sun.shadow.camera.top = 18;
+  sun.shadow.camera.bottom = -18;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.032;
+  sun.target.position.set(0, 1, 0);
+  scene.add(sun);
+  scene.add(sun.target);
+
+  const fill = new THREE.DirectionalLight(0xa8ceff, 0.52);
+  fill.position.set(-90, 60, -40);
+  scene.add(fill);
+
+  const rim = new THREE.DirectionalLight(0xfff2cc, 0.34);
+  rim.position.set(50, 28, -90);
+  scene.add(rim);
+
+  // a few point lights near key islands for warmth
+  const warm1 = new THREE.PointLight(0xffe8b0, 0.75, 45);
+  warm1.position.set(LAYOUT[1].pos[0]+2, LAYOUT[1].pos[1]+6, LAYOUT[1].pos[2]+2);
+  scene.add(warm1);
+  const warm2 = new THREE.PointLight(0xffd6f0, 0.45, 38);
+  warm2.position.set(LAYOUT[6].pos[0]+1, LAYOUT[6].pos[1]+5, LAYOUT[6].pos[2]+1);
+  scene.add(warm2);
+  // accent lights for lamps/signs/gateway glow
+  const accent1 = new THREE.PointLight(0xb9f636, 0.7, 30);
+  accent1.position.set(LAYOUT[7].pos[0], LAYOUT[7].pos[1]+4.8, LAYOUT[7].pos[2]);
+  scene.add(accent1);
+  const accent2 = new THREE.PointLight(0x93d7ff, 0.45, 28);
+  accent2.position.set(LAYOUT[0].pos[0], LAYOUT[0].pos[1]+4.2, LAYOUT[0].pos[2]-1);
+  scene.add(accent2);
+  const accent3 = new THREE.PointLight(0xfff0a8, 0.4, 24);
+  accent3.position.set(LAYOUT[1].pos[0]+4.8, LAYOUT[1].pos[1]+4.0, LAYOUT[1].pos[2]+3.2);
+  scene.add(accent3);
+
+  // Dynamic warm lights that snap to the nearest lamp posts at night (off by day)
+  const lampLights = [];
+  const lampCount = isLowEnd ? 1 : 2;
+  for(let i=0;i<lampCount;i++){
+    const pl = new THREE.PointLight(0xffd99a, 0, 16, 1.6);
+    scene.add(pl);
+    lampLights.push(pl);
+  }
+  state.nightLampLights = lampLights;
+  state.lights = { ambient, hemi, sun, fill, rim, warm1, warm2, accent1, accent2, accent3 };
+
+  return scene;
+}
+
+function makeCamera(){
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.1, 400);
+  const i = 0;
+  const look = LAYOUT[i].look;
+  const off = camOffsetFor(i);
+  camera.position.set(look[0]+off[0], look[1]+off[1], look[2]+off[2]);
+  camera.lookAt(look[0], look[1] - (isMobile ? 3.8 : 0), look[2]);
+  state.scene.add(camera); // so camera-attached sky (moon/stars) renders
+  state.camera = camera;
+  state.camPos.copy(camera.position);
+  state.camLook.set(look[0], look[1] - (isMobile ? 3.8 : 0), look[2]);
+  state.camPosTarget.copy(state.camPos);
+  state.camLookTarget.copy(state.camLook);
+  return camera;
+}
+
+function camOffsetFor(i){
+  const base = LAYOUT[i].camOffset;
+  // responsive tweaks
+  const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+  let x = base[0], y = base[1], z = base[2];
+  if(isMobile){
+    // pull back & raise so the whole island + Sero fit above the text panel
+    x *= 0.35;
+    y += 3.2;
+    z += 10.5;
+  } else if(isTablet){
+    y += 0.8;
+    z += 2.5;
+  } else if(aspect < 1.3){
+    z += 2.0;
+  } else if(aspect > 1.8){
+    z -= 0.5;
+    y -= 0.2;
+  }
+  // on small screens keep composition slightly right so left content panel has room
+  return [x,y,z];
+}
+
+// Professional filmic split-tone color grading shader (Minecraft shader-mod / BSL look)
+const ColorGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uBrightness: { value: 1.07 },
+    uContrast: { value: 1.09 },
+    uVibrance: { value: 1.22 },
+    uWarmHi: { value: new THREE.Vector3(1.04, 1.00, 0.93) },
+    uCoolSh: { value: new THREE.Vector3(0.95, 0.98, 1.06) },
+    uVignette: { value: 0.17 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uBrightness;
+    uniform float uContrast;
+    uniform float uVibrance;
+    uniform vec3 uWarmHi;
+    uniform vec3 uCoolSh;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 texel = texture2D(tDiffuse, vUv);
+      vec3 c = texel.rgb * uBrightness;
+
+      // Filmic S-curve contrast centered on midtones (preserves sunlit detail & lifted shadows)
+      c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 2.5);
+      // Slight gentle shadow lift so crevices feel airy and luminous
+      c = c + (1.0 - smoothstep(0.0, 0.28, dot(c, vec3(0.299, 0.587, 0.114)))) * 0.018;
+
+      // Pro split-toning: cool sapphire-teal shadows, warm golden-amber highlights
+      float lum = dot(c, vec3(0.299, 0.587, 0.114));
+      vec3 tint = mix(uCoolSh, uWarmHi, smoothstep(0.18, 0.85, lum));
+      c *= tint;
+
+      // Selective vibrance boost (punches up greens, blossoms, skies, roofs without clipping skin/whites)
+      float maxC = max(c.r, max(c.g, c.b));
+      float minC = min(c.r, min(c.g, c.b));
+      float sat = maxC - minC;
+      float vibAmt = (uVibrance - 1.0) * (1.0 - clamp(sat * 1.4, 0.0, 0.85));
+      c = mix(vec3(lum), c, 1.0 + vibAmt);
+
+      // Whisper-soft cinematic vignette
+      vec2 p = vUv - 0.5;
+      float vig = 1.0 - smoothstep(0.42, 0.92, length(p) * 1.15) * uVignette;
+      c *= vig;
+
+      gl_FragColor = vec4(clamp(c, 0.0, 4.0), texel.a);
+    }
+  `,
+};
+
+function setupBloom(){
+  try{
+    const composer = new EffectComposer(state.renderer);
+    composer.addPass(new RenderPass(state.scene, state.camera));
+    // Half-res bloom on desktop, quarter-res on weak/mobile devices for silky FPS & soft glow
+    const scale = isLowEnd ? 0.25 : 0.5;
+    const bw = Math.max(128, Math.floor(window.innerWidth * scale));
+    const bh = Math.max(128, Math.floor(window.innerHeight * scale));
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(bw, bh),
+      isMobile ? 0.10 : 0.16,
+      0.42,
+      isMobile ? 0.98 : 0.95
+    );
+    bloom.enabled = !isMobile; // auto-enable only at night on mobile to save GPU fill-rate
+    composer.addPass(bloom);
+    const grade = new ShaderPass(ColorGradeShader);
+    composer.addPass(grade);
+    composer.addPass(new OutputPass());
+    state.composer = composer;
+    state.bloomPass = bloom;
+    state.gradePass = grade;
+  }catch(err){
+    console.warn('Bloom pass unavailable; using direct render', err);
+    state.composer = null;
+  }
+}
+
+function onResize(){
+  if(state.resizeRunway && state.scrollHeight > 0){
+    const oldMax = state.scrollHeight;
+    const ratio = clamp((window.scrollY || window.pageYOffset || 0) / oldMax, 0, 1);
+    state.resizeRunway();
+    window.scrollTo({top: ratio * state.scrollHeight, behavior: 'auto'});
+    state.targetProgress = progressFromScroll(ratio * state.scrollHeight);
+  }
+  if(!state.renderer || !state.camera) return;
+  const w = window.innerWidth, h = window.innerHeight;
+  state.camera.aspect = w/h;
+  state.camera.updateProjectionMatrix();
+  state.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, isMobile?1.1:(isLowEnd?1.25:1.65)));
+  state.renderer.setSize(w,h,false);
+  if(state.composer) state.composer.setSize(w,h);
+  if(state.bloomPass && state.bloomPass.setSize){
+    const scale = isLowEnd ? 0.25 : 0.5;
+    state.bloomPass.setSize(Math.max(128, Math.floor(w * scale)), Math.max(128, Math.floor(h * scale)));
+  }
+}
+window.addEventListener('resize', onResize);
+
+// ---------- NIGHT SKY: small voxel moon + stars ----------
+function createSky(){
+  const sky = new THREE.Group();
+  sky.name = 'NightSky';
+  sky.position.set(isMobile ? 9 : 24, isMobile ? 15 : 13, -120);
+
+  // small voxel moon disc (HDR emissive so it picks up gentle bloom)
+  const vox = 0.42;
+  const radius = 1.85;
+  const moonCubes = [];
+  for(let ix=-5;ix<=5;ix++){
+    for(let iy=-5;iy<=5;iy++){
+      const x = ix*vox, y = iy*vox;
+      if(Math.sqrt(x*x+y*y) <= radius) moonCubes.push([x,y]);
+    }
+  }
+  const moonMat = new THREE.MeshBasicMaterial({color:new THREE.Color(0xF4F0FF).multiplyScalar(1.85), toneMapped:false, fog:false, transparent:true, opacity:0});
+  const moonMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(vox*1.02, vox*1.02, 0.35), moonMat, moonCubes.length);
+  const dummy = new THREE.Object3D();
+  moonCubes.forEach(([x,y],i)=>{
+    dummy.position.set(x,y,0);
+    dummy.rotation.set(0,0,0);
+    dummy.scale.set(1,1,1);
+    dummy.updateMatrix();
+    moonMesh.setMatrixAt(i, dummy.matrix);
+  });
+  moonMesh.instanceMatrix.needsUpdate = true;
+  sky.add(moonMesh);
+
+  // subtle voxel craters
+  const craters = [[-0.62,0.55,0.30],[0.58,0.22,0.26],[-0.25,-0.72,0.24],[0.85,-0.45,0.20],[-0.95,-0.18,0.18]];
+  const craterMat = new THREE.MeshBasicMaterial({color:new THREE.Color(0xCBC6EC).multiplyScalar(1.3), toneMapped:false, fog:false, transparent:true, opacity:0});
+  const craterMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,0.12), craterMat, craters.length);
+  craters.forEach(([x,y,s],i)=>{
+    dummy.position.set(x,y,0.22);
+    dummy.scale.set(s,s,1);
+    dummy.updateMatrix();
+    craterMesh.setMatrixAt(i, dummy.matrix);
+  });
+  craterMesh.instanceMatrix.needsUpdate = true;
+  sky.add(craterMesh);
+
+  // soft halo sprite around the moon
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const grad = ctx.createRadialGradient(64,64,4,64,64,64);
+  grad.addColorStop(0, 'rgba(232,236,255,0.55)');
+  grad.addColorStop(0.35, 'rgba(200,214,255,0.20)');
+  grad.addColorStop(1, 'rgba(180,200,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,128,128);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), color:0xE8EEFF, transparent:true,
+    opacity:0.42, depthWrite:false, fog:false, toneMapped:false,
+    blending:THREE.AdditiveBlending
+  }));
+  halo.scale.set(9.5,9.5,1);
+  halo.position.z = -0.5;
+  sky.add(halo);
+
+  // small distant voxel stars
+  const starCount = isMobile ? 45 : 80;
+  const starMat = new THREE.MeshBasicMaterial({color:new THREE.Color(0xDCE5FF).multiplyScalar(1.05), toneMapped:false, fog:false, transparent:true, opacity:0});
+  const starMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18,0.18,0.18), starMat, starCount);
+  let s = 0, tries = 0;
+  while(s < starCount && tries < starCount*6){
+    tries++;
+    const x = (rand(s*13.7+tries*3.1)-0.5)*170;
+    const y = (rand(s*19.3+tries*5.7)-0.5)*85 + 10;
+    if(Math.hypot(x - sky.position.x, y - sky.position.y) < 8) continue;
+    dummy.position.set(x, y, -14);
+    dummy.rotation.set(0,0,0);
+    const sc = 0.65 + rand(s*7.7+tries)*0.9;
+    dummy.scale.set(sc,sc,sc);
+    dummy.updateMatrix();
+    starMesh.setMatrixAt(s, dummy.matrix);
+    s++;
+  }
+  starMesh.count = s;
+  starMesh.instanceMatrix.needsUpdate = true;
+  sky.add(starMesh);
+
+  sky.visible = false;
+  state.camera.add(sky);
+  state.skyGroup = sky;
+  state.skyMats = { moonMat, craterMat, starMat, halo };
+}
+
+// ---------- DAY / NIGHT THEME ----------
+function applyUiTheme(isNight){
+  document.documentElement.classList.toggle('night', isNight);
+  if(themeToggle){
+    themeToggle.setAttribute('aria-pressed', isNight ? 'true' : 'false');
+    themeToggle.setAttribute('aria-label', isNight ? 'Switch to day mode' : 'Switch to night mode');
+  }
+  if(themeLabel) themeLabel.textContent = isNight ? 'DAY' : 'NIGHT';
+}
+function applyTheme(isNight, immediate=false){
+  state.night = !!isNight;
+  state.themeTarget = state.night ? 1 : 0;
+  applyUiTheme(state.night);
+  try{ localStorage.setItem('sero-night', state.night ? '1' : '0'); }catch(e){}
+  if(immediate){
+    state.themeMix = state.themeTarget;
+    renderThemeMix(state.themeMix);
+  }
+}
+function renderThemeMix(m){
+  const mix = clamp(m, 0, 1);
+  state.themeMix = mix;
+  if(state.scene){
+    skyBlend.copy(SKY_DAY_COLOR).lerp(SKY_NIGHT_COLOR, mix);
+    state.scene.background.copy(skyBlend);
+    if(state.skyDomeUniforms){
+      state.skyDomeUniforms.uNightMix.value = mix;
+    }
+    if(state.scene.fog){
+      state.scene.fog.color.setHex(0x5A84F7).lerp(SKY_NIGHT_COLOR, mix);
+      state.scene.fog.near = lerp(74, 48, mix);
+      state.scene.fog.far = lerp(245, 195, mix);
+    }
+    if(state.envDay && state.envNight){
+      state.scene.environment = mix > 0.5 ? state.envNight : state.envDay;
+    }
+    if(state.renderer) state.renderer.setClearColor(skyBlend, 1);
+    const L = state.lights;
+    if(L){
+      for(const [key, preset] of Object.entries(LIGHT_PRESETS)){
+        const light = L[key];
+        if(!light) continue;
+        const cols = LIGHT_COLORS[key];
+        light.color.copy(cols.day).lerp(cols.night, mix);
+        light.intensity = lerp(preset.day[1], preset.night[1], mix);
+        if(light.groundColor && cols.groundDay){
+          light.groundColor.copy(cols.groundDay).lerp(cols.groundNight, mix);
+        }
+      }
+    }
+  }
+  if(state.bloomPass){
+    state.bloomPass.enabled = (!isMobile || mix > 0.08) && !state.bloomDisabled;
+    state.bloomPass.strength = lerp(isMobile ? 0.10 : 0.16, isMobile ? 0.42 : 0.56, mix);
+    state.bloomPass.threshold = lerp(0.95, isMobile ? 0.72 : 0.70, mix);
+    state.bloomPass.radius = lerp(0.42, 0.48, mix);
+  }
+  if(state.gradePass){
+    state.gradePass.uniforms.uBrightness.value = lerp(1.07, 1.04, mix);
+    state.gradePass.uniforms.uContrast.value = lerp(1.09, 1.11, mix);
+    state.gradePass.uniforms.uVibrance.value = lerp(1.22, 1.18, mix);
+    state.gradePass.uniforms.uWarmHi.value.set(
+      lerp(1.04, 1.02, mix),
+      lerp(1.00, 0.99, mix),
+      lerp(0.93, 1.04, mix)
+    );
+    state.gradePass.uniforms.uCoolSh.value.set(
+      lerp(0.95, 0.93, mix),
+      lerp(0.98, 0.96, mix),
+      lerp(1.06, 1.08, mix)
+    );
+  }
+  if(state.world && state.world.setNightMix) state.world.setNightMix(mix);
+  if(state.bridges && state.bridges.setNightMix) state.bridges.setNightMix(mix);
+  if(state.skyGroup){
+    state.skyGroup.visible = mix > 0.005;
+    if(state.skyMats){
+      state.skyMats.moonMat.opacity = mix;
+      state.skyMats.craterMat.opacity = mix;
+      state.skyMats.starMat.opacity = mix;
+      state.skyMats.halo.material.opacity = 0.42 * mix;
+    }
+  }
+  const lampMix = clamp((mix - 0.25) / 0.75, 0, 1);
+  if(state.nightLampLights.length){
+    if(lampMix > 0.005) updateNightLampLights(lampMix);
+    else state.nightLampLights.forEach(pl=>{ pl.intensity = 0; });
+  }
+}
+function updateThemeTransition(dt){
+  const target = state.themeTarget;
+  if(Math.abs(state.themeMix - target) < 0.001){
+    if(state.themeMix !== target) renderThemeMix(target);
+    return;
+  }
+  const speed = reducedMotion ? 100 : 2.8;
+  renderThemeMix(damp(state.themeMix, target, speed, dt));
+}
+function updateNightLampLights(mix=state.themeMix){
+  if(!state.world || !state.world.nightLampPositions || !state.nightLampLights.length) return;
+  const pos = state.sero && state.sero.root ? state.sero.root.position : state.camLook;
+  const lamps = state.world.nightLampPositions;
+  const sorted = lamps.map(l=>({l, d:(l.x-pos.x)**2 + (l.z-pos.z)**2})).sort((a,b)=>a.d-b.d);
+  const lampMix = clamp((mix - 0.25) / 0.75, 0, 1);
+  state.nightLampLights.forEach((pl,i)=>{
+    const l = sorted[i] ? sorted[i].l : null;
+    if(l){ pl.position.set(l.x, l.y, l.z); pl.intensity = 1.2 * lampMix; }
+    else pl.intensity = 0;
+  });
+}
+function setupTheme(){
+  let stored = null;
+  try{ stored = localStorage.getItem('sero-night'); }catch(e){}
+  state.night = stored === '1';
+  state.themeTarget = state.night ? 1 : 0;
+  state.themeMix = state.themeTarget;
+  applyUiTheme(state.night);
+  if(themeToggle){
+    themeToggle.addEventListener('click', ()=>{
+      markInteraction();
+      applyTheme(!state.night);
+    });
+  }
+}
+
+function lerpAngle(a,b,t){
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if(d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+
+function getSeroPose(progress){
+  // progress 0..7. At integers Sero stands on the island marker.
+  // Between integers he walks off the island, across the bridge, and onto the next island.
+  const max = ISLANDS.length - 1;
+  const p = clamp(progress, 0, max);
+  const seg = Math.min(max - 1, Math.floor(p));
+  const t = clamp(p - seg, 0, 1);
+  const LEAVE = 0.10;
+  const ENTER = 0.10;
+
+  const m0 = markerFor(seg);
+  const m1 = markerFor(seg + 1);
+  const m0v = new THREE.Vector3(m0.x, m0.y, m0.z);
+  const m1v = new THREE.Vector3(m1.x, m1.y, m1.z);
+  const s0 = state.bridges ? state.bridges.sample(seg, 0) : null;
+  const s1 = state.bridges ? state.bridges.sample(seg, 1) : null;
+  const b0 = s0 ? s0.pos.clone().add(new THREE.Vector3(0,0.52,0)) : m0v.clone();
+  const b1 = s1 ? s1.pos.clone().add(new THREE.Vector3(0,0.52,0)) : m1v.clone();
+  const f0 = facingForIsland(seg);
+  const f1 = facingForIsland(seg + 1);
+  const bridgeYaw = s0 ? s0.yaw : f0;
+
+  if(t <= LEAVE){
+    const u = smoothstep01(t / LEAVE);
+    return {
+      pos: m0v.clone().lerp(b0, u),
+      yaw: lerpAngle(f0, bridgeYaw, u),
+      onIsland: t < 0.02, islandIndex: seg, bridgeIndex: seg, t: 0
+    };
+  }
+  if(t >= 1 - ENTER){
+    const u = smoothstep01((t - (1 - ENTER)) / ENTER);
+    return {
+      pos: b1.clone().lerp(m1v, u),
+      yaw: lerpAngle(s1 ? s1.yaw : bridgeYaw, f1, u),
+      onIsland: t > 0.98, islandIndex: seg + 1, bridgeIndex: seg, t: 1
+    };
+  }
+  const u = (t - LEAVE) / (1 - LEAVE - ENTER);
+  const sample = state.bridges ? state.bridges.sample(seg, u) : null;
+  if(sample){
+    return {
+      pos: sample.pos.clone().add(new THREE.Vector3(0,0.52,0)),
+      yaw: sample.yaw,
+      onIsland: false, islandIndex: u < 0.5 ? seg : seg + 1, bridgeIndex: seg, t: u
+    };
+  }
+  return {pos: m0v, yaw: f0, onIsland: true, islandIndex: seg, bridgeIndex: seg, t: 0};
+}
+
+function markerFor(i){
+  const key = ISLANDS[i].name.toLowerCase();
+  const markers = (state.world && state.world.markers) ? state.world.markers : {};
+  if(markers[key]) return markers[key];
+  // fallback to layout
+  const p = LAYOUT[i].pos;
+  return {x:p[0], y:p[1]+1.62, z:p[2]+1.5};
+}
+function facingForIsland(i){
+  // face toward next island (or toward camera on last)
+  if(i < ISLANDS.length-1){
+    const a = LAYOUT[i].pos, b = LAYOUT[i+1].pos;
+    return Math.atan2(b[0]-a[0], b[2]-a[2]);
+  } else {
+    const a = LAYOUT[i-1].pos, b = LAYOUT[i].pos;
+    return Math.atan2(b[0]-a[0], b[2]-a[2]) + Math.PI; // face back toward arrival
+  }
+}function updateCamera(dt){
+  // camera follows Sero / active segment
+  const p = clamp(state.progress, 0, ISLANDS.length-1);
+  const seg = Math.floor(p);
+  const t = p - seg;
+  const next = Math.min(ISLANDS.length-1, seg+1);
+
+  const lookA = new THREE.Vector3(LAYOUT[seg].look[0], LAYOUT[seg].look[1], LAYOUT[seg].look[2]);
+  const lookB = new THREE.Vector3(LAYOUT[next].look[0], LAYOUT[next].look[1], LAYOUT[next].look[2]);
+  const offA = camOffsetFor(seg);
+  const offB = camOffsetFor(next);
+
+  // blend look and offset; bias toward island when near it
+  const blend = smoothstep01(t);
+  const look = lookA.clone().lerp(lookB, blend);
+
+  // When on bridge, nudge camera to frame Sero from side a bit
+  const onBridge = t > 0.06 && t < 0.94 && seg < ISLANDS.length-1;
+  const bridgeNudgeX = onBridge ? Math.sin(t*Math.PI) * (seg%2===0 ? 1.2 : -1.2) : 0;
+  const bridgeNudgeY = onBridge ? Math.sin(t*Math.PI) * 0.6 : 0;
+  const bridgeNudgeZ = onBridge ? Math.sin(t*Math.PI) * 0.4 : 0;
+
+  const off = {
+    x: lerp(offA[0], offB[0], blend) + bridgeNudgeX,
+    y: lerp(offA[1], offB[1], blend) + bridgeNudgeY,
+    z: lerp(offA[2], offB[2], blend) + bridgeNudgeZ
+  };
+
+  // If moving, keep Sero in frame by biasing look toward sero
+  const pose = getSeroPose(p);
+  const seroPos = pose.pos;
+  const moving = Math.abs(state.progress - state.lastProgress) > 0.0005 || Math.abs(state.targetProgress - state.progress) > 0.0015;
+  if(moving){
+    look.lerp(new THREE.Vector3(seroPos.x, seroPos.y+1.0, seroPos.z), 0.4);
+  } else {
+    // idle on island: subtle framing on Sero
+    look.lerp(new THREE.Vector3(seroPos.x, seroPos.y+1.0, seroPos.z), 0.18);
+  }
+
+  // On phones, aim lower so the island sits in the clear sky above the text card.
+  // On desktop, nudge slightly left so the island sits gracefully on the right side clear of copy.
+  if(isMobile) {
+    look.y -= 3.8;
+  } else {
+    look.x -= 2.3;
+    look.y -= 0.5;
+  }
+
+  // Pointer parallax (very subtle)
+  const px = (state.pointer.nx || 0) * (isMobile ? 0.15 : 0.5);
+  const py = (state.pointer.ny || 0) * (isMobile ? 0.08 : 0.25);
+
+  state.camLookTarget.copy(look);
+  state.camPosTarget.set(look.x + off.x + px, look.y + off.y + py, look.z + off.z);
+
+  const lambda = reducedMotion ? 100 : 3.5;
+  state.camPos.x = damp(state.camPos.x, state.camPosTarget.x, lambda, dt);
+  state.camPos.y = damp(state.camPos.y, state.camPosTarget.y, lambda, dt);
+  state.camPos.z = damp(state.camPos.z, state.camPosTarget.z, lambda, dt);
+  state.camLook.x = damp(state.camLook.x, state.camLookTarget.x, lambda, dt);
+  state.camLook.y = damp(state.camLook.y, state.camLookTarget.y, lambda, dt);
+  state.camLook.z = damp(state.camLook.z, state.camLookTarget.z, lambda, dt);
+
+  state.camera.position.copy(state.camPos);
+  state.camera.lookAt(state.camLook);
+}
+function smoothstep01(t){
+  t = clamp(t,0,1);
+  return t*t*(3-2*t);
+}
+
+function updateSero(dt){
+  const sero = state.sero;
+  if(!sero || !sero.ready) return;
+  const p = clamp(state.progress, 0, ISLANDS.length-1);
+  const pose = getSeroPose(p);
+  if(pose.onIsland || (pose.t >= 1 && pose.islandIndex !== state.activeIsland)){
+    setActiveIsland(pose.islandIndex);
+  }
+
+  // movement detection uses actual progress so Sero rests on island dwell plateaus
+  const deltaP = state.progress - state.lastProgress;
+  const movingNow = Math.abs(deltaP) > 0.00035;
+  const dir = deltaP > 0.00035 ? 1 : (deltaP < -0.00035 ? -1 : state.moveDir);
+
+  if(movingNow){
+    state.moving = true;
+    state.moveDir = dir;
+    state.lastMoveTime = performance.now();
+  } else {
+    // small grace period to avoid flicker
+    if(performance.now() - state.lastMoveTime > 120) state.moving = false;
+  }
+
+  // place Sero
+  sero.setPosition(pose.pos.x, pose.pos.y, pose.pos.z);
+
+  // face travel direction while moving; face the camera/screen when stopped
+  let yaw = pose.yaw;
+  if (state.moving) {
+    yaw = pose.yaw;
+    if (state.moveDir < 0) yaw = pose.yaw + Math.PI;
+  } else {
+    // turn toward the camera so Sero faces the viewer/screen
+    yaw = Math.atan2(state.camera.position.x - pose.pos.x, state.camera.position.z - pose.pos.z);
+  }
+  // smooth rotation
+  const curY = sero.root.rotation.y;
+  let dy = yaw - curY;
+  dy = ((dy + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (dy < -Math.PI) dy += Math.PI * 2;
+  sero.setRotationY(curY + dy * Math.min(1, dt * (state.moving ? 10 : 5)));
+
+  // choose animation
+  const now = performance.now();
+  const idleFor = (now - state.lastInteraction) / 1000;
+
+  let desired = 'idle';
+  if(state.moving){
+    desired = 'walk';
+  } else if(pose.onIsland){
+    // arrival moment
+    const justArrived = (pose.islandIndex !== state.arrivalIsland) && (Math.abs(p - Math.round(p)) < 0.06);
+    if(justArrived){
+      state.arrivalIsland = pose.islandIndex;
+      state.arrivalTime = now;
+      // arrival reaction
+      if(pose.islandIndex === 0){
+        desired = 'wave';
+      } else if(pose.islandIndex === ISLANDS.length-1){
+        desired = 'celebrate';
+      } else if(pose.islandIndex === 3 || pose.islandIndex === 5){
+        desired = 'think';
+      } else if(pose.islandIndex === 1){
+        desired = 'jump';
+      } else {
+        desired = 'idle';
+      }
+      triggerArrivalSpeech(pose.islandIndex);
+    } else {
+      // within arrival window keep a friendly pose on some islands
+      const sinceArrive = (now - state.arrivalTime) / 1000;
+      if(pose.islandIndex === 0 && sinceArrive < 3.5) desired = 'wave';
+      else if(pose.islandIndex === ISLANDS.length-1 && sinceArrive < 2.2) desired = 'celebrate';
+      else if(pose.islandIndex === ISLANDS.length-1 && sinceArrive < 6) desired = 'wave';
+      else if(pose.islandIndex === 1 && sinceArrive < 1.2) desired = 'jump';
+      else if(pose.islandIndex === 6 && sinceArrive < 6) desired = 'think';
+      else if(pose.islandIndex === 3 && sinceArrive < 4) desired = 'think';
+      else if(pose.islandIndex === 5 && sinceArrive < 4) desired = 'think';
+      else if(idleFor > 7) desired = 'idle';
+      else {
+        // recently interacted but not moving: a gentle idle keeps him alive (breathing anim in GLB)
+        desired = 'idle';
+      }
+    }
+  }
+
+  // Don't spam crossfades
+  if(sero.currentName !== desired){
+    // use softer fade for idle/walk transitions
+    const fade = (desired === 'walk' || sero.currentName === 'walk') ? 0.25 : 0.45;
+    sero.play(desired, fade);
+  }
+
+  sero.update(dt);
+
+  // when stopped Sero faces the screen (handled by body yaw above); relax head
+  if(sero.headNode){
+    sero.headNode.rotation.y += (0 - sero.headNode.rotation.y) * 0.08;
+  }
+
+  // update speech bubble position
+  updateSpeechPosition();
+}
+
+function triggerArrivalSpeech(islandIndex){
+  const lines = {
+    0: "HEY! I'M SERO. WELCOME TO MY WORLD.",
+    1: "THIS IS SEREIN. IDEAS START HERE.",
+    2: "SMALL STUDIO. BIG ON CRAFT.",
+    3: "COME SEE WHAT WE'VE BUILT.",
+    4: "HERE'S WHAT WE CAN MAKE FOR YOU.",
+    5: "THIS IS HOW IT ALL COMES TOGETHER.",
+    6: "MADE WITH CARE. ALWAYS.",
+    7: "GOT AN IDEA? LET'S BUILD IT.",
+  };
+  const text = lines[islandIndex];
+  if(text){
+    // delay slightly so arrival feels natural
+    setTimeout(()=>{
+      // only show if still on that island
+      if(state.activeIsland === islandIndex && !state.moving){
+        showSpeech(text, islandIndex===0 ? 3400 : 2800);
+      }
+    }, islandIndex===0 ? 600 : 500);
+  }
+}
+
+function updateSpeechPosition(){
+  if(!speechBubble.classList.contains('is-visible')) return;
+  if(!state.sero || !state.sero.ready) return;
+  const wp = state._speechVec || (state._speechVec = new THREE.Vector3());
+  state.sero.getWorldPosition(wp);
+  wp.y += 3.2; // above head
+  wp.project(state.camera);
+  const x = clamp((wp.x * 0.5 + 0.5) * window.innerWidth, 118, window.innerWidth - 118);
+  const y = (-wp.y * 0.5 + 0.5) * window.innerHeight;
+  // hide if behind camera
+  if(wp.z > 1){ speechBubble.style.opacity = '0'; return; }
+  speechBubble.style.opacity = '';
+  speechBubble.style.left = x + 'px';
+  speechBubble.style.top = y + 'px';
+}function updateFloaters(time){
+  const fm = state.world.floaterMeshes;
+  for(const m of fm){
+    m.position.y = m.userData.baseY + Math.sin(time * 1.2 + m.userData.phase) * m.userData.amp;
+    m.rotation.y += 0.006;
+    m.rotation.x = Math.sin(time * 0.6 + m.userData.phase) * 0.08;
+  }
+}
+
+function updatePetals(time, dt){
+  const pm = state.world.petalMesh;
+  if(!pm) return;
+  const petals = state.world.petals;
+  const dummy = state._petalDummy || (state._petalDummy = new THREE.Object3D());
+  for(let i=0;i<petals.length;i++){
+    const p = petals[i];
+    // fall and loop
+    const y = ((p.y - time * p.speed * 0.35) % 5.5);
+    const yy = y < 0 ? y + 5.5 : y;
+    const baseY = (p.yBase || (p.yBase = p.y));
+    const worldY = (baseY - 2.5) + yy;
+    const x = p.x + Math.sin(time * 0.7 + p.phase) * p.sway;
+    const z = p.z + Math.cos(time * 0.6 + p.phase) * p.sway * 0.6;
+    dummy.position.set(x, worldY, z);
+    dummy.rotation.set(time*0.4 + p.phase, time*0.7 + p.phase, 0);
+    dummy.scale.set(1,1,1);
+    dummy.updateMatrix();
+    pm.setMatrixAt(i, dummy.matrix);
+  }
+  pm.instanceMatrix.needsUpdate = true;
+}
+
+function updateWaterfall(time){
+  const wf = state.world.waterfall;
+  const drops = state.world.dropMesh;
+  const foams = state.world.foamMesh;
+  const dummy = state._wfDummy || (state._wfDummy = new THREE.Object3D());
+  const count = wf.count;
+  const fallSpan = Math.max(1.5, wf.y - (wf.bottomY !== undefined ? wf.bottomY : (wf.y - 3.6)));
+  for(let i=0;i<count;i++){
+    const phase = ((time * 1.45 + i * (1 / count)) % 1);
+    const y = wf.y - phase * fallSpan;
+    const x = wf.x + ((i % 3) - 1) * 0.34 + Math.sin(time*2.2 + i) * 0.05;
+    const z = wf.z + (i % 2) * 0.14;
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, 0);
+    const stretch = 0.72 + phase * 0.52;
+    dummy.scale.set(0.88, stretch, 0.75);
+    dummy.updateMatrix();
+    drops.setMatrixAt(i, dummy.matrix);
+
+    // splash foam crest pulsing right where waterfall strikes the lower cascade
+    const by = wf.bottomY !== undefined ? wf.bottomY : (wf.y - 3.6);
+    const fy = by + Math.abs(Math.sin(time*3.8 + i*1.1)) * 0.24;
+    const spread = ((i / Math.max(1, count - 1)) - 0.5) * 1.35;
+    const s = 0.52 + ((Math.sin(time*3.2 + i*1.7)+1)/2) * 0.58;
+    dummy.position.set(wf.x + spread, fy, wf.z + 0.18 + Math.cos(time*2.4 + i) * 0.12);
+    dummy.scale.set(s, s * 0.65, s);
+    dummy.updateMatrix();
+    foams.setMatrixAt(i, dummy.matrix);
+  }
+  drops.instanceMatrix.needsUpdate = true;
+  foams.instanceMatrix.needsUpdate = true;
+}
+
+function updateSmoke(time){
+  const sm = state.world.smokeMesh;
+  if(!sm) return;
+  const items = state.world.smokeItems;
+  const dummy = state._smDummy || (state._smDummy = new THREE.Object3D());
+  for(let i=0;i<items.length;i++){
+    const it = items[i];
+    const t = ((time * 0.38 + it.phase * 0.25) % 1);
+    const rise = t * 2.4;
+    const driftX = Math.sin(time * 0.8 + it.phase) * 0.22 + t * 0.32;
+    const driftZ = Math.cos(time * 0.6 + it.phase) * 0.14;
+    const sc = Math.sin(t * Math.PI) * (0.55 + t * 0.95);
+    dummy.position.set(it.x + driftX, it.y + rise, it.z + driftZ);
+    dummy.rotation.set(time * 0.3 + it.phase, time * 0.4, 0);
+    dummy.scale.set(sc, sc * 0.85, sc);
+    dummy.updateMatrix();
+    sm.setMatrixAt(i, dummy.matrix);
+  }
+  sm.instanceMatrix.needsUpdate = true;
+}
+
+function updateRubbles(time){
+  const rm = state.world.rubbleMeshes;
+  if(!rm) return;
+  for(const m of rm){
+    m.position.y = m.userData.baseY + Math.sin(time * 0.75 + m.userData.phase) * 0.22;
+    m.rotation.y += 0.002;
+  }
+}
+
+function updateClouds(time){
+  if(!state.world || !state.world.cloudGroup) return;
+  state.world.cloudGroup.children.forEach((m)=>{
+    const ax = m.userData.anchor ? 0.35 : 1.6;
+    const ay = m.userData.anchor ? 0.08 : 0.22;
+    m.position.x = m.userData.baseX + Math.sin(time*0.04 + m.userData.phase) * ax;
+    m.position.y = m.userData.baseY + Math.sin(time*0.16 + m.userData.phase) * ay;
+  });
+}
+
+function pickSero(event){
+  if(!state.sero || !state.sero.ready) return false;
+  const rect = canvas.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -(((event.clientY - rect.top) / rect.height) * 2 - 1);
+  state.raycaster.setFromCamera({x,y}, state.camera);
+  // intersect sero meshes
+  const hits = [];
+  state.sero.model.traverse(obj=>{ if(obj.isMesh) hits.push(obj); });
+  const res = state.raycaster.intersectObjects(hits, false);
+  if(res.length > 0){
+    // playful click reaction (cycle so it's not always the same)
+    markInteraction();
+    const choices = ['wave','jump','celebrate'];
+    const pickAnim = choices[Math.floor(Math.random()*choices.length)];
+    state.sero.replay(pickAnim, 0.2);
+    const lines = [
+      "HEY! NEED A HAND? LET'S BUILD SOMETHING.",
+      "SCROLL ON - THERE'S MORE TO SEE.",
+      "I LOVE A GOOD IDEA.",
+      "LET'S MAKE SOMETHING REAL."
+    ];
+    showSpeech(lines[Math.floor(Math.random()*lines.length)], 2200);
+    // return to idle after
+    setTimeout(()=>{
+      if(state.sero && !state.moving){
+        state.sero.play('idle', 0.45);
+      }
+    }, 1800);
+    return true;
+  }
+  return false;
+}
+
+function setupInteraction(){
+  canvas.addEventListener('pointerdown', (e)=>{
+    pickSero(e);
+  });
+
+  // service cards: highlight active and nudge Sero reaction
+  const cards = Array.from(document.querySelectorAll('.service-card'));
+  cards.forEach((card, idx)=>{
+    card.addEventListener('mouseenter', ()=>{
+      cards.forEach(c=>c.setAttribute('aria-expanded','false'));
+      card.setAttribute('aria-expanded','true');
+      state.hoveredService = idx;
+    });
+    card.addEventListener('focus', ()=>{
+      cards.forEach(c=>c.setAttribute('aria-expanded','false'));
+      card.setAttribute('aria-expanded','true');
+      state.hoveredService = idx;
+    });
+    card.addEventListener('click', ()=>{
+      cards.forEach(c=>c.setAttribute('aria-expanded','false'));
+      card.setAttribute('aria-expanded','true');
+      state.hoveredService = idx;
+      markInteraction();
+      if(state.sero && !state.moving && state.activeIsland === 4){
+        state.sero.play('jump', 0.2);
+        setTimeout(()=>{ if(state.sero && !state.moving) state.sero.play('idle',0.35); }, 900);
+      }
+    });
+  });
+}
+
+function setupReducedMotion(){
+  if(!reducedMotion) return;
+  // stop scroll-driven camera smoothing harshness and keep things calmer; we already damp with high lambda
+  // also disable loader animation flourish by shortening
+  document.documentElement.classList.add('reduced-motion');
+}
+
+function showNoWebgl(){
+  noWebgl.hidden = false;
+  noWebgl.classList.add('show');
+  loaderEl.classList.add('is-done');
+  // make content layer static/visible as fallback list
+  document.querySelectorAll('.island-panel').forEach(p=>{
+    p.style.position = 'relative';
+    p.style.opacity = '1';
+    p.style.visibility = 'visible';
+    p.style.transform = 'none';
+    p.style.display = 'block';
+    p.style.padding = '40px 20px';
+  });
+  const cl = document.getElementById('content-layer');
+  cl.style.position = 'relative';
+  cl.style.inset = 'auto';
+  cl.style.zIndex = '2';
+  cl.style.paddingTop = '100px';
+  const sr = document.getElementById('scroll-runway');
+  if(sr) sr.style.display = 'none';
+}function animate(){
+  if(state.hidden){ requestAnimationFrame(animate); return; }
+  const dt = Math.min(0.05, state.clock.getDelta());
+  const time = state.clock.elapsedTime;
+
+  // rate-limited travel so Sero smoothly walks each bridge while keeping scrolling responsive
+  const delta = state.targetProgress - state.progress;
+  const lambda = reducedMotion ? 60 : 6.4;
+  let step = delta * (1 - Math.exp(-lambda * dt));
+  const maxRate = Math.abs(delta) > 2.2 ? 4.4 : 2.35; // islands per second
+  step = clamp(step, -maxRate * dt, maxRate * dt);
+  const prev = state.progress;
+  state.progress = clamp(state.progress + step, 0, ISLANDS.length - 1);
+  if(Math.abs(delta) < 0.0006) state.progress = state.targetProgress;
+
+  // bridges
+  if(state.bridges) state.bridges.update(state.progress);
+
+  // sero (also determines the active island based on where he actually is)
+  updateSero(dt);
+
+  // world animations
+  if(state.world){
+    updateFloaters(time);
+    updatePetals(time, dt);
+    updateWaterfall(time);
+    updateSmoke(time);
+    updateRubbles(time);
+    updateClouds(time);
+  }
+
+  // camera & smooth day/night transition
+  updateCamera(dt);
+  // keep sky dome centered on camera & snap directional shadow frustum cleanly to avoid shimmer
+  if(state.skyDome) state.skyDome.position.copy(state.camera.position);
+  if(state.lights && state.lights.sun){
+    const snap = 0.25;
+    const sx = Math.round(state.camLook.x / snap) * snap;
+    const sy = Math.round(state.camLook.y / snap) * snap;
+    const sz = Math.round(state.camLook.z / snap) * snap;
+    state.lights.sun.target.position.set(sx, sy, sz);
+    state.lights.sun.position.set(sx + state.sunOffset.x, sy + state.sunOffset.y, sz + state.sunOffset.z);
+  }
+  updateThemeTransition(dt);
+  if(state.themeMix > 0.005) updateNightLampLights();
+
+  // speech bubble timer
+  maybeHideSpeech();
+
+  // Auto-adapt quality on weak devices: if average frame time stays >36ms (<28fps), drop heavy bloom pass
+  state._fpsFrames = (state._fpsFrames || 0) + 1;
+  state._fpsAccum = (state._fpsAccum || 0) + dt;
+  if(state._fpsAccum >= 2.0){
+    const avgMs = (state._fpsAccum / state._fpsFrames) * 1000;
+    if(avgMs > 38 && state.bloomPass && !state.bloomDisabled && state.ready){
+      state.bloomDisabled = true;
+      state.bloomPass.enabled = false;
+      if(state.renderer) state.renderer.setPixelRatio(Math.min(state.renderer.getPixelRatio(), 1.0));
+    }
+    state._fpsFrames = 0;
+    state._fpsAccum = 0;
+  }
+
+  // render (post-processing bloom on light sources)
+  if(state.composer) state.composer.render();
+  else state.renderer.render(state.scene, state.camera);
+
+  state.lastProgress = prev;
+  requestAnimationFrame(animate);
+}
+
+function startExperience(){
+  const seroReady = !!(state.sero && state.sero.ready);
+  if(seroReady){
+    // position Sero at entry
+    const m0 = markerFor(0);
+    state.sero.setPosition(m0.x, m0.y, m0.z);
+    state.sero.setRotationY(facingForIsland(0));
+  }
+  // show world
+  setLoader(100, 'WELCOME');
+  setTimeout(()=>{
+    loaderEl.classList.add('is-done');
+    state.ready = true;
+    if(!seroReady) return;
+    // initial greeting
+    state.sero.play('wave', 0.25);
+    showSpeech("HEY! I'M SERO. WELCOME TO MY WORLD.", 3400);
+    setTimeout(()=>{
+      // after wave settle to idle
+      if(state.sero && state.sero.currentName === 'wave' && !state.moving){
+        state.sero.play('idle', 0.6);
+      }
+    }, 2400);
+  }, reducedMotion ? 100 : 700);
+}
+
+async function init(){
+  if('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  try {
+    if(!window.WebGLRenderingContext){
+      showNoWebgl();
+      return;
+    }
+    // quick WebGL capability test
+    const testCanvas = document.createElement('canvas');
+    const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
+    if(!gl){
+      showNoWebgl();
+      return;
+    }
+  } catch(e){
+    showNoWebgl();
+    return;
+  }
+
+  setupTheme();
+  setupNav();
+  setupScroll();
+  window.scrollTo({top: 0, behavior: 'auto'});
+  state.targetProgress = 0;
+  state.progress = 0;
+  setupReducedMotion();
+
+  setLoader(5, 'ASSEMBLING WORLD');
+
+  makeRenderer();
+  makeScene();
+  makeCamera();
+  createSky();
+  setupBloom();
+
+  setLoader(18, 'BUILDING ISLANDS');
+
+  // Build world
+  state.world = buildWorld(state.scene, {isMobile});
+  setLoader(52, 'PLACING BRIDGES');
+
+  // Bridges
+  state.bridges = new BridgeSystem(state.scene);
+  state.bridges.update(state.progress);
+
+  // Sync day/night with the built world
+  applyTheme(state.night, true);
+
+  setLoader(68, 'WAKING SERO');
+
+  // Sero
+  state.sero = new Sero(state.scene);
+  try{
+    await state.sero.load((p)=>{
+      const pct = 68 + p*28;
+      setLoader(pct, 'WAKING SERO');
+    });
+  } catch(err){
+    console.error('Failed to load Sero GLB', err);
+    setLoader(96, 'SERO IS RESTING');
+    // continue without character
+  }
+
+  setLoader(96, 'ALMOST THERE');
+  setupInteraction();
+  onResize();
+  updateHud();
+  updatePanels();
+
+  // handle tab visibility
+  document.addEventListener('visibilitychange', ()=>{
+    state.hidden = document.hidden;
+    if(!state.hidden){
+      state.clock.getDelta(); // reset delta
+    }
+  });
+
+  // click on Sero (canvas)
+  // also allow click to trigger wave when near and not moving (handled in setupInteraction)
+
+  // start
+  requestAnimationFrame(animate);
+  startExperience();
+}
+
+// Reveal static HTML content if boot fails unexpectedly
+function showStaticFallback(){
+  if(state.ready) return;
+  loaderEl.classList.add('is-done');
+  document.querySelectorAll('.island-panel').forEach(p=>{
+    p.style.position = 'relative';
+    p.style.opacity = '1';
+    p.style.visibility = 'visible';
+    p.style.transform = 'none';
+    p.style.display = 'block';
+    p.style.padding = '40px 20px';
+  });
+  const cl = document.getElementById('content-layer');
+  cl.style.position = 'relative';
+  cl.style.inset = 'auto';
+  cl.style.zIndex = '2';
+  cl.style.paddingTop = '100px';
+  const sr = document.getElementById('scroll-runway');
+  if(sr) sr.style.display = 'none';
+}
+window.addEventListener('error', showStaticFallback);
+window.addEventListener('unhandledrejection', showStaticFallback);
+
+try{ init(); }catch(err){ console.error('World boot failed', err); showStaticFallback(); }
