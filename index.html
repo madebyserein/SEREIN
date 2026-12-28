@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2748EF" />
+  <title>SEREIN — Web Design &amp; Development Portfolio</title>
+  <meta name="description" content="SEREIN is an independent web designer &amp; developer. Explore real client work like Kleankart, self-initiated website concepts, and interactive 3D web design." />
+  <meta property="og:title" content="SEREIN — Web Design &amp; Development Portfolio" />
+  <meta property="og:description" content="Live client websites and self-initiated concepts, designed and built by an independent web designer &amp; developer." />
+  <meta property="og:type" content="website" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Instrument+Sans:wght@400;500;600&family=Red+Hat+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="icon" href="./favicon.svg?v=2" type="image/svg+xml" />
+  <link rel="shortcut icon" href="./favicon.ico" sizes="any" />
+  <link rel="preload" as="image" href="./assets/work/kleankart.webp" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    /* Tiny boot watchdog — runs even if the 3D bundle never downloads */
+    (function(){
+      var root = document.documentElement;
+      root.classList.add('js-boot');
+      window.__sereinBootTimer = setTimeout(function(){
+        if(document.body && document.body.classList.contains('world-ready')) return;
+        if(window.__sereinWorldBuilt && typeof window.__sereinDismissLoader === 'function'){
+          window.__sereinDismissLoader();
+          return;
+        }
+        window.__sereinForceStatic = true;
+        if(typeof window.__sereinEnterStatic === 'function'){
+          window.__sereinEnterStatic('timeout');
+          return;
+        }
+        root.classList.add('static-mode', 'boot-failsafe');
+        if(document.body){ document.body.classList.add('world-ready', 'static-mode'); }
+        var l = document.getElementById('loader');
+        if(l){ l.classList.add('is-done'); l.setAttribute('aria-hidden', 'true'); }
+        var b = document.getElementById('fallback-banner');
+        if(b){ b.hidden = false; }
+      }, 6000);
+    })();
+  </script>
+  <noscript>
+    <style>
+      #loader,#world-canvas,.speech-bubble,.hud-bottom{display:none !important}
+      html{scroll-snap-type:y proximity}
+    </style>
+  </noscript>
+</head>
+<body data-active-island="0">
+  <!-- Non-blocking loading overlay — always skippable, auto-dismisses on ready or timeout -->
+  <div id="loader" class="loader" aria-hidden="false">
+    <div class="loader-inner">
+      <div class="loader-mark">
+        <span class="loader-wordmark">SEREIN<span class="loader-reg">&reg;</span></span>
+        <span class="loader-sub">PORTFOLIO &amp; THE WORLD OF SERO</span>
+      </div>
+      <div class="loader-scene" aria-hidden="true">
+        <div class="loader-cubes">
+          <span class="lc lc1"></span><span class="lc lc2"></span><span class="lc lc3"></span>
+          <span class="lc lc4"></span><span class="lc lc5"></span><span class="lc lc6"></span>
+          <span class="lc lc7"></span><span class="lc lc8"></span><span class="lc lc9"></span>
+          <span class="lc lc10"></span><span class="lc lc11"></span><span class="lc lc12"></span>
+        </div>
+        <div class="loader-island-shadow"></div>
+      </div>
+      <div class="loader-status" aria-live="polite">
+        <span class="loader-label" id="loader-label">ASSEMBLING WORLD</span>
+        <div class="loader-bar"><div class="loader-bar-fill" id="loader-bar-fill"></div></div>
+        <span class="loader-pct" id="loader-pct">0%</span>
+      </div>
+      <div class="loader-actions">
+        <button type="button" class="loader-skip-btn" data-dismiss-loader="3">Skip intro &mdash; see my work &rarr;</button>
+        <button type="button" class="loader-plain-btn" data-skip-3d="home">Read without 3D</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3D background canvas -->
+  <canvas id="world-canvas" aria-label="The World of Sero, an interactive 3D voxel world in the background" role="img"></canvas>
+
+  <!-- Top bar — always shows Work & Contact, even on phones -->
+  <header class="hud hud-top">
+    <div class="hud-left">
+      <a href="#home" class="brand-mark" id="nav-home" data-nav="0" aria-label="Serein home — go to top">
+        <span class="brand-name">SEREIN<span class="brand-reg">&reg;</span></span>
+      </a>
+    </div>
+
+    <nav class="hud-nav" aria-label="Portfolio sections">
+      <a class="nav-pill is-active" href="#home" data-nav="0"><span class="nav-num">01</span><span class="nav-name">HOME</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#intro" data-nav="1"><span class="nav-num">02</span><span class="nav-name">INTRO</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#studio" data-nav="2"><span class="nav-num">03</span><span class="nav-name">STUDIO</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#work" data-nav="3"><span class="nav-num">04</span><span class="nav-name">WORK</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#services" data-nav="4"><span class="nav-num">05</span><span class="nav-name">SERVICES</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#process" data-nav="5"><span class="nav-num">06</span><span class="nav-name">PROCESS</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#about" data-nav="6"><span class="nav-num">07</span><span class="nav-name">ABOUT</span></a>
+      <span class="nav-arrow" aria-hidden="true">&rarr;</span>
+      <a class="nav-pill" href="#contact" data-nav="7"><span class="nav-num">08</span><span class="nav-name">CONTACT</span></a>
+    </nav>
+
+    <div class="hud-right">
+      <span class="hud-tag" id="hud-tag">WEB DESIGN &amp; DEVELOPMENT</span>
+      <a href="#work" class="quick-nav-btn" data-nav="3">Work</a>
+      <a href="#contact" class="quick-nav-btn quick-contact" data-nav="7">Contact</a>
+      <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to night mode" aria-pressed="false" title="Toggle day / night">
+        <span class="theme-icon" aria-hidden="true"></span>
+        <span class="theme-label" id="theme-label">NIGHT</span>
+      </button>
+      <button type="button" class="hud-menu" id="hud-menu" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-nav">
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Full section menu drawer -->
+  <div class="mobile-nav" id="mobile-nav" aria-hidden="true">
+    <div class="mobile-nav-inner">
+      <div class="mobile-nav-top">
+        <p class="mobile-nav-label">JUMP TO A SECTION</p>
+        <button type="button" class="mobile-nav-close" data-close-menu aria-label="Close navigation">CLOSE &times;</button>
+      </div>
+      <a href="#home" class="mobile-nav-item" data-nav="0"><span class="mn-num">01</span> HOME</a>
+      <a href="#intro" class="mobile-nav-item" data-nav="1"><span class="mn-num">02</span> WHAT I DO</a>
+      <a href="#studio" class="mobile-nav-item" data-nav="2"><span class="mn-num">03</span> THE STUDIO</a>
+      <a href="#work" class="mobile-nav-item" data-nav="3"><span class="mn-num">04</span> SELECTED WORK <span class="mn-badge">CLIENT + CONCEPTS</span></a>
+      <a href="#services" class="mobile-nav-item" data-nav="4"><span class="mn-num">05</span> SERVICES</a>
+      <a href="#process" class="mobile-nav-item" data-nav="5"><span class="mn-num">06</span> PROCESS</a>
+      <a href="#about" class="mobile-nav-item" data-nav="6"><span class="mn-num">07</span> ABOUT ME</a>
+      <a href="#contact" class="mobile-nav-item" data-nav="7"><span class="mn-num">08</span> CONTACT</a>
+      <div class="mobile-nav-footer">
+        <a class="btn-primary" href="https://wa.me/917011016876?text=Hi%20Serein%2C%20I%27d%20like%20to%20discuss%20a%20website." target="_blank" rel="noopener" data-close-menu>WHATSAPP ME</a>
+        <button type="button" class="mobile-plain-btn" data-skip-3d data-close-menu>Switch to simple view (no 3D)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portfolio content — normal document flow, all sections readable, no accordions -->
+  <main class="content-layer" id="content-layer">
+    <div class="fallback-banner" id="fallback-banner" hidden role="status">
+      <p data-fallback-msg>Simplified view — here's the full portfolio.</p>
+      <a href="#work" data-nav="3" class="fallback-banner-link">Jump to work &darr;</a>
+    </div>
+
+    <!-- 01 ENTRY -->
+    <section class="island-panel" id="home" data-island="0" aria-labelledby="entry-heading">
+      <div class="panel-inner panel-entry">
+        <div class="panel-card panel-card-hero">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>SEREIN &mdash; INDEPENDENT WEB DESIGN &amp; DEVELOPMENT</p>
+          <h1 class="display" id="entry-heading">WEBSITES PEOPLE<br><span class="lime">REMEMBER.</span></h1>
+          <p class="lede">I'm an independent designer &amp; developer crafting websites for businesses and bold ideas. Explore a real client build and my self-initiated concepts inside this 3D world &mdash; or jump straight to the work.</p>
+          <div class="panel-actions">
+            <a class="btn-primary" href="#work" data-goto="3">
+              <span>SEE MY WORK</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+            </a>
+            <a class="btn-secondary" href="#intro" data-goto="1">EXPLORE THE 3D WORLD</a>
+          </div>
+          <div class="entry-meta">
+            <p class="scroll-hint"><span class="scroll-hint-icon" aria-hidden="true"><span></span></span>SCROLL TO EXPLORE</p>
+            <a href="#contact" data-goto="7" class="text-link">Or talk to me directly &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 INTRO (HERO) -->
+    <section class="island-panel" id="intro" data-island="1" aria-labelledby="intro-heading">
+      <div class="panel-inner">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>02 / WHAT I DO</p>
+          <h2 class="display" id="intro-heading">DESIGN + CODE.<br><span class="lime">ONE PERSON.</span></h2>
+          <p class="lede">From first layout to a live domain, I design and build distinctive, fast websites for brands that want to stand out &mdash; and get customers.</p>
+          <div class="panel-actions">
+            <a class="btn-primary" href="#work" data-goto="3">
+              <span>EXPLORE MY WORK</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+            </a>
+            <a class="btn-secondary" href="#services" data-goto="4">WHAT I CAN BUILD</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 STUDIO -->
+    <section class="island-panel" id="studio" data-island="2" aria-labelledby="studio-heading">
+      <div class="panel-inner panel-studio">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>03 / THE STUDIO</p>
+          <h2 class="display" id="studio-heading">INDEPENDENT<br><span class="lime">BY DESIGN.</span></h2>
+          <p class="lede">SEREIN is my independent web design &amp; development practice. One person owning your project end-to-end &mdash; so nothing gets lost in translation.</p>
+        </div>
+        <div class="value-grid">
+          <div class="value-card">
+            <span class="value-num">01</span>
+            <h3 class="value-title">DESIGN WITH PURPOSE</h3>
+            <p class="value-body">Every colour, font, and section earns its place &mdash; built around what makes your customers act.</p>
+          </div>
+          <div class="value-card">
+            <span class="value-num">02</span>
+            <h3 class="value-title">BUILT PROPERLY</h3>
+            <p class="value-body">Clean code, responsive layouts that work on real phones, and details that hold up after launch.</p>
+          </div>
+          <div class="value-card">
+            <span class="value-num">03</span>
+            <h3 class="value-title">DIRECT WITH ME</h3>
+            <p class="value-body">You talk directly to the person designing and coding your site. No agency layers, no middlemen.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 WORK -->
+    <section class="island-panel" id="work" data-island="3" aria-labelledby="work-heading">
+      <div class="panel-inner panel-wide panel-work">
+        <div class="panel-card work-header-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>04 / SELECTED WORK</p>
+          <h2 class="display" id="work-heading">CLIENT WORK &amp;<br><span class="lime">CONCEPT BUILDS.</span></h2>
+          <p class="lede">Real client websites come first. Below them are self-initiated concept sites with fictional brands &mdash; built by me to show range and craft. All links open the live site in a new tab.</p>
+        </div>
+
+        <div class="work-group">
+          <div class="work-group-head">
+            <h3 class="work-group-title"><span class="wg-dot wg-dot-client" aria-hidden="true"></span>CLIENT WORK</h3>
+            <span class="work-group-note">Paid client project &middot; Live in production</span>
+          </div>
+          <div class="client-feature">
+            <a class="work-card work-card-featured" style="--wc:#B9F636" href="https://www.kleankart.in/" target="_blank" rel="noopener" aria-label="Kleankart — live client website, opens kleankart.in in a new tab">
+              <div class="work-thumb work-thumb-featured">
+                <img src="./assets/work/kleankart.webp" alt="Screenshot of the Kleankart website homepage" width="1200" height="750" loading="eager" decoding="async" />
+                <span class="work-badge badge-client"><span class="badge-dot" aria-hidden="true"></span>LIVE CLIENT PROJECT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">WASTE RECYCLING &amp; PICKUP &middot; SERVICE WEBSITE</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h4 class="work-title">KLEANKART</h4>
+                <p class="work-desc">A live client website for <strong>kleankart.in</strong> &mdash; a doorstep waste-pickup and recycling service (&ldquo;Clean Today, Green Tomorrow&rdquo;). Designed to turn local visitors into booked pickups with clear service categories (household, commercial, e-waste), transparent digital-weighing and instant UPI payout messaging, and one-tap WhatsApp booking.</p>
+                <ul class="work-tags" aria-label="Highlights">
+                  <li>Real client</li><li>Live custom domain</li><li>WhatsApp booking</li><li>Mobile-first</li>
+                </ul>
+                <span class="work-link">VISIT WWW.KLEANKART.IN <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+          </div>
+        </div>
+
+        <div class="work-group">
+          <div class="work-group-head">
+            <h3 class="work-group-title"><span class="wg-dot wg-dot-concept" aria-hidden="true"></span>CONCEPT WEBSITES</h3>
+            <span class="work-group-note">Self-initiated &middot; Fictional brands &middot; Not client commissions</span>
+          </div>
+          <div class="work-grid concept-grid">
+            <a class="work-card" style="--wc:#7DD3FC" href="https://madebyserein.github.io/aeris/" target="_blank" rel="noopener" aria-label="Aeris concept website — opens live demo in a new tab">
+              <div class="work-thumb">
+                <img src="./assets/work/aeris.webp" alt="Screenshot of the Aeris concept website" width="1200" height="750" loading="lazy" decoding="async" />
+                <span class="work-badge badge-concept">CONCEPT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">PRODUCT / TECH</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h3 class="work-title">AERIS</h3>
+                <p class="work-desc">A premium air-purifier product story (&ldquo;Air, quietly perfected&rdquo;) with interactive 3D and scroll-driven product storytelling.</p>
+                <span class="work-link">VIEW LIVE CONCEPT <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+
+            <a class="work-card" style="--wc:#FFB36B" href="https://madebyserein.github.io/sunday-social/" target="_blank" rel="noopener" aria-label="The Sunday Social concept website — opens live demo in a new tab">
+              <div class="work-thumb">
+                <img src="./assets/work/sunday-social.webp" alt="Screenshot of The Sunday Social concept website" width="1200" height="750" loading="lazy" decoding="async" />
+                <span class="work-badge badge-concept">CONCEPT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">RESTAURANT / BRUNCH</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h3 class="work-title">SUNDAY SOCIAL</h3>
+                <p class="work-desc">A warm, editorial brunch, bakery &amp; coffee restaurant site for &ldquo;The Sunday Social&rdquo; in Sunnyside &mdash; menu, story, events, and table booking.</p>
+                <span class="work-link">VIEW LIVE CONCEPT <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+
+            <a class="work-card" style="--wc:#B9F636" href="https://madebyserein.github.io/fray/" target="_blank" rel="noopener" aria-label="Fray concept website — opens live demo in a new tab">
+              <div class="work-thumb">
+                <img src="./assets/work/fray.webp" alt="Screenshot of the Fray concept website" width="1200" height="750" loading="lazy" decoding="async" />
+                <span class="work-badge badge-concept">CONCEPT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">FASHION / STREETWEAR</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h3 class="work-title">FRAY</h3>
+                <p class="work-desc">A high-contrast streetwear drop site (&ldquo;Wear the noise&rdquo;) with limited-edition product cards, lookbook storytelling, and bold typography.</p>
+                <span class="work-link">VIEW LIVE CONCEPT <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+
+            <a class="work-card" style="--wc:#FFD166" href="https://madebyserein.github.io/crookie-co/" target="_blank" rel="noopener" aria-label="Crookie Co. concept website — opens live demo in a new tab">
+              <div class="work-thumb">
+                <img src="./assets/work/crookie-co.webp" alt="Screenshot of the Crookie Co. concept website" width="1200" height="750" loading="lazy" decoding="async" />
+                <span class="work-badge badge-concept">CONCEPT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">BAKERY / FOOD</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h3 class="work-title">CROOKIE CO.</h3>
+                <p class="work-desc">A playful bakery brand site for a croissant-cookie obsession &mdash; daily menu cards with prices, brand story, and ordering flow.</p>
+                <span class="work-link">VIEW LIVE CONCEPT <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+
+            <a class="work-card" style="--wc:#FF8FB8" href="https://madebyserein.github.io/roam-root/" target="_blank" rel="noopener" aria-label="Roam and Root concept website — opens live demo in a new tab">
+              <div class="work-thumb">
+                <img src="./assets/work/roam-root.webp" alt="Screenshot of the Roam and Root concept website" width="1200" height="750" loading="lazy" decoding="async" />
+                <span class="work-badge badge-concept">CONCEPT</span>
+              </div>
+              <div class="work-body">
+                <div class="work-card-top">
+                  <span class="work-tag">TRAVEL / TOURS</span>
+                  <span class="work-arrow" aria-hidden="true">&#8599;</span>
+                </div>
+                <h3 class="work-title">ROAM &amp; ROOT</h3>
+                <p class="work-desc">A scenic tours &amp; travels concept for a Varanasi operator &mdash; tour packages, private car &amp; driver options, and WhatsApp trip enquiries.</p>
+                <span class="work-link">VIEW LIVE CONCEPT <span aria-hidden="true">&#8599;</span></span>
+              </div>
+            </a>
+
+            <a class="work-cta-card" href="https://wa.me/917011016876?text=Hi%20Serein%2C%20I%27d%20like%20a%20website%20for%20my%20business." target="_blank" rel="noopener">
+              <span class="work-cta-kicker">NEXT PROJECT</span>
+              <h3 class="work-cta-title">Could your business be next?</h3>
+              <p class="work-cta-body">Tell me what you do and who you want to reach &mdash; I'll design a site built around your customers.</p>
+              <span class="work-cta-link">START A WHATSAPP CHAT <span aria-hidden="true">&#8599;</span></span>
+            </a>
+          </div>
+        </div>
+        <p class="work-note">Clear labeling: Kleankart is a paid client project live at kleankart.in. The five sites in Concept Websites are self-initiated builds for fictional brands, designed and coded by me to show range.</p>
+      </div>
+    </section>
+
+    <!-- 05 SERVICES -->
+    <section class="island-panel" id="services" data-island="4" aria-labelledby="services-heading">
+      <div class="panel-inner panel-wide">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>05 / SERVICES</p>
+          <h2 class="display" id="services-heading">WHAT I CAN<br><span class="lime">BUILD FOR YOU.</span></h2>
+          <p class="lede">Practical websites that look sharp and do a job &mdash; get enquiries, showcase products, or book customers.</p>
+        </div>
+        <div class="service-grid">
+          <article class="service-card" aria-expanded="true">
+            <span class="service-icon" style="--sc:#B9F636;--sc-text:#141F00">01</span>
+            <h3 class="service-title">BUSINESS WEBSITES</h3>
+            <p class="service-body">Custom multi-section websites that clearly explain your offer, build trust, and turn visitors into WhatsApp messages, calls, or form enquiries.</p>
+          </article>
+          <article class="service-card" aria-expanded="false">
+            <span class="service-icon" style="--sc:#FF8FB8;--sc-text:#2A0A18">02</span>
+            <h3 class="service-title">CATALOGUES &amp; STOREFRONTS</h3>
+            <p class="service-body">Product catalogues and storefronts with clean categories, prices, and simple ordering flows &mdash; built for how your customers actually buy.</p>
+          </article>
+          <article class="service-card" aria-expanded="false">
+            <span class="service-icon" style="--sc:#7DD3FC;--sc-text:#08212E">03</span>
+            <h3 class="service-title">BOOKING &amp; LOCAL CONVERSION</h3>
+            <p class="service-body">Click-to-WhatsApp booking, enquiry forms, click-to-call, menus, service lists, and Google Maps integration so local customers reach you in one tap.</p>
+          </article>
+          <article class="service-card" aria-expanded="false">
+            <span class="service-icon" style="--sc:#FFD166;--sc-text:#2A1E00">04</span>
+            <h3 class="service-title">INTERACTIVE &amp; 3D WEB</h3>
+            <p class="service-body">Scroll-driven product stories, motion design, and lightweight 3D experiences (like this world) that make a brand memorable.</p>
+          </article>
+        </div>
+        <p class="section-foot-note">Every build includes responsive mobile layouts, launch setup on your domain, and a handover you can actually use. <a href="#contact" data-goto="7" class="text-link">Discuss a project &rarr;</a></p>
+      </div>
+    </section>
+
+    <!-- 06 PROCESS -->
+    <section class="island-panel" id="process" data-island="5" aria-labelledby="process-heading">
+      <div class="panel-inner panel-wide">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>06 / THE PROCESS</p>
+          <h2 class="display" id="process-heading">SIMPLE, CLEAR,<br><span class="lime">NO MYSTERY.</span></h2>
+          <p class="lede">A straightforward four-step path from first message to a live website &mdash; you always know where things stand.</p>
+        </div>
+        <div class="process-grid">
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">01</span><span class="process-line"></span></div>
+            <h3 class="process-title">DISCOVER</h3>
+            <p class="process-body">We chat on WhatsApp or email about your business, your customers, and what you want the site to achieve.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">02</span><span class="process-line"></span></div>
+            <h3 class="process-title">DESIGN</h3>
+            <p class="process-body">I design the look, structure, and copy flow &mdash; and share a preview you can react to before we build everything out.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">03</span><span class="process-line"></span></div>
+            <h3 class="process-title">BUILD</h3>
+            <p class="process-body">I code the full site, wire up WhatsApp/forms/Maps, and test layouts on real phone and desktop sizes.</p>
+          </div>
+          <div class="process-step">
+            <div class="process-top"><span class="process-num">04</span><span class="process-line"></span></div>
+            <h3 class="process-title">LAUNCH</h3>
+            <p class="process-body">We connect your domain, deploy the live site, check speed and links, and hand everything over cleanly.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 ABOUT -->
+    <section class="island-panel" id="about" data-island="6" aria-labelledby="about-heading">
+      <div class="panel-inner panel-studio">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>07 / ABOUT</p>
+          <h2 class="display" id="about-heading">MADE WITH<br><span class="lime">INTENTION.</span></h2>
+          <p class="lede">I'm the designer and developer behind SEREIN &mdash; an independent practice built on a simple belief: the web is better when websites are made with real care.</p>
+          <div class="about-block">
+            <p class="about-text">Alongside real client builds like Kleankart, I design and code self-initiated concept websites to push my craft across different industries &mdash; from bakeries and streetwear to travel and hardware. Everything here, down to Sero and the voxel islands he walks across, was built by me.</p>
+            <div class="about-values">
+              <span class="about-pill">CURIOUS</span>
+              <span class="about-pill">CRAFT-LED</span>
+              <span class="about-pill">HONEST</span>
+              <span class="about-pill">INDEPENDENT</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 CONTACT -->
+    <section class="island-panel" id="contact" data-island="7" aria-labelledby="contact-heading">
+      <div class="panel-inner panel-contact">
+        <div class="panel-card">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>08 / CONTACT</p>
+          <h2 class="display" id="contact-heading">HAVE AN IDEA?<br><span class="lime">LET'S BUILD IT.</span></h2>
+          <p class="lede">Tell me what you're working on &mdash; whether it's a new business website, a redesign, or a product concept. The fastest way to reach me is WhatsApp.</p>
+          <div class="contact-actions">
+            <a class="btn-primary" id="contact-whatsapp" href="https://wa.me/917011016876?text=Hi%20Serein%2C%20I%27d%20love%20to%20discuss%20a%20website%20project." target="_blank" rel="noopener">
+              <span>WHATSAPP ME</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-6-5 5 5-5 5" stroke="currentColor" stroke-width="1.5"/></svg>
+            </a>
+            <a class="btn-secondary btn-email" id="contact-email-btn" href="mailto:kushagra.p.singh11@gmail.com">
+              <span>EMAIL ME</span>
+            </a>
+            <a class="btn-secondary btn-instagram" id="contact-instagram" href="https://www.instagram.com/serein.site/" target="_blank" rel="noopener">
+              <span>INSTAGRAM</span>
+            </a>
+          </div>
+          <div class="contact-details">
+            <div class="contact-detail-row">
+              <span class="cd-label">WHATSAPP</span>
+              <a href="https://wa.me/917011016876" target="_blank" rel="noopener" class="cd-value">+91 70110 16876</a>
+            </div>
+            <div class="contact-detail-row">
+              <span class="cd-label">EMAIL</span>
+              <a href="mailto:kushagra.p.singh11@gmail.com" class="cd-value">kushagra.p.singh11@gmail.com</a>
+            </div>
+            <div class="contact-detail-row">
+              <span class="cd-label">INSTAGRAM</span>
+              <a href="https://www.instagram.com/serein.site/" target="_blank" rel="noopener" class="cd-value">@serein.site</a>
+            </div>
+          </div>
+          <p class="contact-note">Based in India &middot; Available for select projects worldwide &middot; Replies personally, usually within a day.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Sero speech bubble -->
+  <div class="speech-bubble" id="speech-bubble" aria-live="polite" aria-hidden="true">
+    <span class="speech-bubble-text" id="speech-bubble-text"></span>
+  </div>
+
+  <!-- Bottom HUD: coordinate, progress track, and explicit Prev/Next island buttons -->
+  <footer class="hud hud-bottom">
+    <div class="hud-left hud-bottom-left">
+      <span class="hud-coord" id="hud-coord"><span class="hud-coord-num">01</span> / HOME</span>
+    </div>
+    <div class="hud-center">
+      <div class="progress-wrap" aria-label="Journey progress">
+        <span class="progress-label">EXPLORE THE ISLANDS</span>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+          <div class="progress-dots" id="progress-dots">
+            <button type="button" class="p-dot is-active" data-nav="0" aria-label="Go to Home"></button>
+            <button type="button" class="p-dot" data-nav="1" aria-label="Go to Intro"></button>
+            <button type="button" class="p-dot" data-nav="2" aria-label="Go to Studio"></button>
+            <button type="button" class="p-dot" data-nav="3" aria-label="Go to Work"></button>
+            <button type="button" class="p-dot" data-nav="4" aria-label="Go to Services"></button>
+            <button type="button" class="p-dot" data-nav="5" aria-label="Go to Process"></button>
+            <button type="button" class="p-dot" data-nav="6" aria-label="Go to About"></button>
+            <button type="button" class="p-dot" data-nav="7" aria-label="Go to Contact"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hud-right hud-stepper">
+      <button type="button" id="prev-island" class="step-btn" aria-label="Previous island" disabled>&larr; Prev</button>
+      <button type="button" id="next-island" class="step-btn" aria-label="Next island">Next &rarr;</button>
+    </div>
+  </footer>
+
+  <script src="./assets/app.min.js" defer></script>
+</body>
+</html>
